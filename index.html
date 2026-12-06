@@ -206,6 +206,22 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let uid,prof={},myLogs=[],users=[],monLogs=[],unsubs=[],cur=null,curLogs=[];
 
+/* ---- 公司定位與允許範圍（公尺） ----
+   公司座標：23.956338875338606, 120.56696795394186
+   可接受誤差約 ±20～50 公尺，預設超出 50 公尺標記為定位異常 */
+const OFFICE_LOC = { lat: 23.956338875338606, lng: 120.56696795394186 };
+const MAX_DIST_METERS = 50;
+
+function distMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 /* ---- 員工類型 ----
    worker 車工：打卡、下班填工作內容
    regular 正職：上班掃檢查 QR、下班記錄定位
@@ -231,7 +247,14 @@ const eh=m=>h(m)+' 小時';
 const ym=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
 const rng=v=>{const [y,m]=v.split('-').map(Number);return[new Date(y,m-1,1).getTime(),new Date(y,m,1).getTime()]};
 const tags=l=>(l.items||[]).map(i=>`<span class="tag">${esc(i.name)} × ${esc(i.qty)}</span>`).join('');
-const locHtml=l=>l.loc?`<a class="lnk" href="https://www.google.com/maps?q=${Number(l.loc.lat)},${Number(l.loc.lng)}" target="_blank" rel="noopener">下班定位 ↗</a><span class="mu">±${Number(l.loc.acc)||'?'} 公尺</span>`:(l.locErr?'<span class="warn">下班未取得定位</span>':'');
+const locHtml=l=>{
+  const dist=(l.loc&&l.locDist!=null)?Number(l.locDist):(l.loc?Math.round(distMeters(l.loc.lat,l.loc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng)):null);
+  const out=Boolean(l.locOutOfRange)||(dist!=null&&dist>MAX_DIST_METERS);
+  if(!l.loc)return l.locErr?'<span class="warn">下班未取得定位</span>':'';
+  const mapLink=`<a class="lnk" href="https://www.google.com/maps?q=${Number(l.loc.lat)},${Number(l.loc.lng)}" target="_blank" rel="noopener">下班定位 ↗</a><span class="mu">±${Number(l.loc.acc)||'?'} 公尺</span>`;
+  const warnTag=out?` <span class="warn">定位異常${dist!=null?`（距公司約 ${dist} 公尺）`:''}</span>`:(dist!=null?` <span class="mu">（距公司約 ${dist} 公尺）</span>`:'');
+  return mapLink+warnTag;
+};
 const logHtml=(l,adm)=>`<div class="log"><div>${md(l.start)} ${hm(l.start)} – ${hm(l.end)}</div>
 <div class="mu">打卡 ${pm(l.punchMin)} ｜ 計算 ${hm(l.effStart)}–${hm(l.effEnd)} 實際工時 ${eh(l.effMin)}</div>
 <div>${tags(l)}</div>${l.note?`<div class="mu">${esc(l.note)}</div>`:''}${adm?`<div>${locHtml(l)}<button class="lnk" data-del="${l.id}">刪除</button></div>`:''}</div>`;
@@ -403,10 +426,16 @@ async function doOut(items,note,btn){
   $('#te').textContent='';btn.disabled=true;
   try{
     const extra={};
-    if(needQR(prof.type)){
-      $('#te').textContent='定位中…';
-      const r=await getLoc();$('#te').textContent='';
-      if(r.loc)extra.loc=r.loc;else extra.locErr=r.err;
+    $('#te').textContent='定位中…';
+    const r=await getLoc();$('#te').textContent='';
+    if(r.loc){
+      extra.loc=r.loc;
+      const dist=Math.round(distMeters(r.loc.lat,r.loc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng));
+      extra.locDist=dist;
+      extra.locOutOfRange=dist>MAX_DIST_METERS;
+    }else{
+      extra.locErr=r.err;
+      extra.locOutOfRange=false;
     }
     const end=Date.now(),start=prof.openStart,batch=db.batch();
     batch.set(db.collection('logs').doc(),{uid,name:prof.name,type:prof.type||'regular',start,end,items,note,...calc(start,end),...extra});
@@ -500,8 +529,18 @@ function renderDet(){
     await db.collection('logs').doc(b.dataset.del).delete();openEmp(cur);loadAdmin()});
 }
 $('#expDet').onclick=()=>{
-  const u=curUser(),r=[['日期','上班','下班','打卡時數(小時)','計算起','計算迄','實際工時(小時)','項目','數量','備註','下班定位緯度','下班定位經度','定位誤差(公尺)','定位狀態']];
-  detLogs().slice().sort((a,b)=>a.start-b.start).forEach(l=>(l.items&&l.items.length?l.items:[{name:'',qty:''}]).forEach(i=>r.push([ymd(l.start),hm(l.start),hm(l.end),h(l.punchMin),hm(l.effStart),hm(l.effEnd),h(l.effMin),i.name,i.qty,l.note||'',l.loc?l.loc.lat:'',l.loc?l.loc.lng:'',l.loc?l.loc.acc:'',l.loc?'已定位':(l.locErr?'未取得':'')])));
+  const u=curUser(),r=[['日期','上班','下班','打卡時數(小時)','計算起','計算迄','實際工時(小時)','項目','數量','備註','下班定位緯度','下班定位經度','定位誤差(公尺)','定位狀態','距公司(公尺)','定位異常']];
+  detLogs().slice().sort((a,b)=>a.start-b.start).forEach(l=>{
+    const dist=l.loc?(l.locDist!=null?l.locDist:Math.round(distMeters(l.loc.lat,l.loc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng))):'';
+    const out=l.loc?(Boolean(l.locOutOfRange)||(dist!==''&&dist>MAX_DIST_METERS)):false;
+    const errText=l.loc?(out?'異常':'正常'):(l.locErr?'未取得':'');
+    const locStatus=l.loc?'已定位':(l.locErr?'未取得':'');
+    (l.items&&l.items.length?l.items:[{name:'',qty:''}]).forEach(i=>r.push([
+      ymd(l.start),hm(l.start),hm(l.end),h(l.punchMin),hm(l.effStart),hm(l.effEnd),h(l.effMin),
+      i.name,i.qty,l.note||'',
+      l.loc?l.loc.lat:'',l.loc?l.loc.lng:'',l.loc?(l.loc.acc||''):'',locStatus,dist,errText
+    ]));
+  });
   dl((u.name||'員工')+'-明細-'+detLabel(),r);
 };
 $('#expItems').onclick=()=>{
