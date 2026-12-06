@@ -54,9 +54,9 @@ tr.clk{cursor:pointer}tr.clk:hover td{background:rgba(187,177,164,.07)}
 .err{color:#e0a8a0;font-size:14px;min-height:22px;margin-top:10px}
 #scan{position:fixed;inset:0;background:#000;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center}
 #sv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-#scan .frame{position:relative;width:240px;height:240px;border:1px solid var(--c);box-shadow:0 0 0 100vmax rgba(24,24,24,.6)}
-#scan .stxt{position:absolute;top:calc(env(safe-area-inset-top,0px) + 48px);left:0;right:0;text-align:center;letter-spacing:.2em;text-shadow:0 0 8px #000}
-#scan .cx{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 32px);left:24px;right:24px;width:auto}
+#scan .frame{position:relative;z-index:1;width:240px;height:240px;border:1px solid var(--c);box-shadow:0 0 0 100vmax rgba(24,24,24,.6)}
+#scan .stxt{position:absolute;z-index:2;top:calc(env(safe-area-inset-top,0px) + 48px);left:16px;right:16px;text-align:center;letter-spacing:.2em;text-shadow:0 0 8px #000}
+#scan .cx{position:absolute;z-index:2;bottom:calc(env(safe-area-inset-bottom,0px) + 32px);left:24px;right:24px;width:auto}
 #chkqr svg{width:240px;height:240px}#chkqr{min-width:268px;min-height:268px}
 @media print{body.pq{background:#fff;color:#000}body.pq *{visibility:hidden}body.pq #chkcard,body.pq #chkcard *{visibility:visible}
 body.pq #chkcard{position:absolute;left:0;top:0;width:100%;border:0;text-align:center}body.pq #chkcard .qr{background:#fff}body.pq #chkqr svg{width:420px;height:420px}
@@ -184,8 +184,9 @@ body.pq #chkcard .btn,body.pq #chkcard .err{display:none}body.pq #chkcard .lab,b
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" onerror="(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';document.head.appendChild(s)})()"></script>
+<!-- 建議將 jsQR.min.js 放在與本檔同層目錄；若本地不存在會自動改用 CDN 備援 -->
+<script src="jsQR.min.js" onerror="(function(){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js';document.head.appendChild(s)})()"></script>
 <script>
 /* ===== Firebase 設定（只貼設定值，不要貼 Firebase 提供的整段範例程式） ===== */
 const firebaseConfig = {
@@ -231,15 +232,18 @@ const ym=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+
 const rng=v=>{const [y,m]=v.split('-').map(Number);return[new Date(y,m-1,1).getTime(),new Date(y,m,1).getTime()]};
 const tags=l=>(l.items||[]).map(i=>`<span class="tag">${esc(i.name)} × ${esc(i.qty)}</span>`).join('');
 const locHtml=l=>l.loc?`<a class="lnk" href="https://www.google.com/maps?q=${Number(l.loc.lat)},${Number(l.loc.lng)}" target="_blank" rel="noopener">下班定位 ↗</a><span class="mu">±${Number(l.loc.acc)||'?'} 公尺</span>`:(l.locErr?'<span class="warn">下班未取得定位</span>':'');
-const logHtml=(l,adm)=>`<div class="log"><div>${md(l.start)}　${hm(l.start)} – ${hm(l.end)}</div>
-<div class="mu">打卡 ${pm(l.punchMin)}　｜　計算 ${hm(l.effStart)}–${hm(l.effEnd)}　實際工時 ${eh(l.effMin)}</div>
+const logHtml=(l,adm)=>`<div class="log"><div>${md(l.start)} ${hm(l.start)} – ${hm(l.end)}</div>
+<div class="mu">打卡 ${pm(l.punchMin)} ｜ 計算 ${hm(l.effStart)}–${hm(l.effEnd)} 實際工時 ${eh(l.effMin)}</div>
 <div>${tags(l)}</div>${l.note?`<div class="mu">${esc(l.note)}</div>`:''}${adm?`<div>${locHtml(l)}<button class="lnk" data-del="${l.id}">刪除</button></div>`:''}</div>`;
 const dl=(name,rows)=>{
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const blob=new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 };
-const qrSvg=t=>{const q=qrcode(0,'M');q.addData(t);q.make();return q.createSvgTag({scalable:true})};
+const qrSvg=t=>{
+  if(typeof qrcode!=='function')return'<div style="color:#181818;font-size:13px;padding-top:70px">QR 元件載入中</div>';
+  const q=qrcode(0,'M');q.addData(t);q.make();return q.createSvgTag({scalable:true});
+};
 
 /* ---- 登入 ---- */
 $('#lb').onclick=async()=>{
@@ -271,42 +275,89 @@ auth.onAuthStateChanged(async u=>{
 });
 
 /* ---- 掃檢查 QR ---- */
-let BD=null;try{if('BarcodeDetector' in window)BD=new BarcodeDetector({formats:['qr_code']})}catch(e){BD=null}
+function waitJsQR(ms=2500){
+  return new Promise(resolve=>{
+    if(typeof jsQR==='function')return resolve(true);
+    const start=Date.now();
+    const timer=setInterval(()=>{
+      if(typeof jsQR==='function'){clearInterval(timer);resolve(true)}
+      else if(Date.now()-start>=ms){clearInterval(timer);resolve(false)}
+    },100);
+  });
+}
+
 function scanQR(){return new Promise(async(resolve,reject)=>{
   const st=t=>{$('#sst').textContent=t};
+  const ready=await waitJsQR(2500);
+  if(!ready){
+    reject(new Error('qrlib'));
+    return;
+  }
   let stream;
-  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false})}
-  catch(e){try{stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false})}catch(e2){reject(new Error('cam'));return}}
-  const v=$('#sv'),ov=$('#scan');ov.hidden=false;v.srcObject=stream;st('請對準檢查 QR…');
-  try{const tr=stream.getVideoTracks()[0];await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},
+      audio:false
+    });
+  }catch(e){
+    try{stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false})}
+    catch(e2){reject(new Error('cam'));return}
+  }
+  const v=$('#sv'),ov=$('#scan');
+  ov.hidden=false;
+  v.srcObject=stream;
+  st('請對準檢查 QR…');
+  try{
+    const tr=stream.getVideoTracks()[0];
+    if(tr&&tr.applyConstraints)await tr.applyConstraints({advanced:[{focusMode:'continuous'}]});
+  }catch(e){}
   try{await v.play()}catch(e){}
-  const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+
+  const c=document.createElement('canvas');
+  const x=c.getContext('2d',{willReadFrequently:true});
   let on=true,wrongAt=0;
-  const stop=()=>{on=false;stream.getTracks().forEach(t=>t.stop());v.srcObject=null;ov.hidden=true};
+  const stop=()=>{
+    on=false;
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    v.srcObject=null;
+    ov.hidden=true;
+  };
   $('#sc').onclick=()=>{stop();reject(new Error('cancel'))};
-  const tick=async()=>{
+
+  const tick=()=>{
     if(!on)return;
-    if(v.readyState>=2&&v.videoWidth){
-      let txt=null;
-      try{
-        if(BD){const r=await BD.detect(v);if(r.length)txt=r[0].rawValue}
-        else if(typeof jsQR==='function'){
-          const k=Math.min(1,1024/v.videoWidth);c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);
-          x.drawImage(v,0,0,c.width,c.height);
-          const im=x.getImageData(0,0,c.width,c.height),r=jsQR(im.data,im.width,im.height,{inversionAttempts:'attemptBoth'});
-          if(r)txt=r.data;
-        }else{st('掃碼元件載入失敗，請連上網路後重新開啟 App')}
-      }catch(e){}
-      if(!on)return;
-      if(txt!==null){
-        if(txt.startsWith('CHKIN:')){stop();resolve(txt.slice(6));return}
-        st('這不是檢查 QR，請掃現場張貼的「檢查 QR」');wrongAt=Date.now();
-      }else if(Date.now()-wrongAt>2500&&typeof jsQR==='function'||BD&&Date.now()-wrongAt>2500)st('請對準檢查 QR，距離約 15–30 公分…');
+    if(typeof jsQR!=='function'){
+      stop();
+      reject(new Error('qrlib'));
+      return;
     }
-    setTimeout(tick,BD?100:140);
+    if(v.readyState>=2&&v.videoWidth){
+      try{
+        const k=Math.min(1,960/v.videoWidth);
+        c.width=Math.round(v.videoWidth*k);
+        c.height=Math.round(v.videoHeight*k);
+        x.drawImage(v,0,0,c.width,c.height);
+        const im=x.getImageData(0,0,c.width,c.height);
+        const r=jsQR(im.data,im.width,im.height,{inversionAttempts:'attemptBoth'});
+        if(r&&r.data){
+          const txt=r.data.trim();
+          if(txt.startsWith('CHKIN:')){
+            stop();
+            resolve(txt.slice(6));
+            return;
+          }
+          st('這不是檢查 QR，請掃現場張貼的「檢查 QR」');
+          wrongAt=Date.now();
+        }else if(Date.now()-wrongAt>2500){
+          st('請對準檢查 QR，距離約 15–30 公分…');
+        }
+      }catch(e){}
+    }
+    if(on)setTimeout(tick,140);
   };
   tick();
 })}
+
 const getLoc=()=>new Promise(res=>{
   if(!navigator.geolocation)return res({err:'unsupported'});
   navigator.geolocation.getCurrentPosition(
@@ -318,7 +369,7 @@ const getLoc=()=>new Promise(res=>{
 /* ---- 打卡 ---- */
 function renderToday(){
   const t=prof.type,nc=needContent(t);
-  $('#who').textContent=(prof.name||'')+'　·　'+tn(t);
+  $('#who').textContent=(prof.name||'')+' · '+tn(t);
   if(prof.openStart){
     $('#st').textContent='上班中';$('#st2').textContent='自 '+md(prof.openStart)+' '+hm(prof.openStart)+' 起';
     $('#inB').hidden=true;$('#outP').hidden=nc;$('#rep').hidden=!nc;
@@ -340,7 +391,11 @@ $('#inB').onclick=async()=>{
     upd.openStart=Date.now();
     await db.collection('users').doc(uid).update(upd);
   }catch(e){
-    $('#te').textContent=e.message==='cancel'?'':e.message==='cam'?'無法開啟相機，請在瀏覽器或系統設定允許相機權限':e.code==='permission-denied'?'檢查 QR 不正確或已失效，請掃描現場最新的 QR':'打卡失敗，請再試一次';
+    $('#te').textContent=
+      e.message==='cancel'?'':
+      e.message==='qrlib'?'掃碼元件載入失敗，請確認網路連線後重新整理頁面':
+      e.message==='cam'?'無法開啟相機，請在瀏覽器或系統設定允許相機權限':
+      e.code==='permission-denied'?'檢查 QR 不正確或已失效，請掃描現場最新的 QR':'打卡失敗，請再試一次';
   }
   b.disabled=false;
 };
@@ -435,8 +490,8 @@ function itemTotals(ls){const m={};ls.forEach(l=>(l.items||[]).forEach(i=>{const
 function renderDet(){
   const u=curUser(),ls=detLogs(),nc=needContent(u.type);
   let p=0,e=0;ls.forEach(l=>{p+=l.punchMin;e+=l.effMin});
-  $('#dname').textContent=(u.name||'')+'　·　'+tn(u.type);
-  $('#dsum').innerHTML=`<div class="mu">${ls.length} 筆　打卡時數 ${h(p)} 小時　實際工時 ${h(e)} 小時</div>`;
+  $('#dname').textContent=(u.name||'')+' · '+tn(u.type);
+  $('#dsum').innerHTML=`<div class="mu">${ls.length} 筆 打卡時數 ${h(p)} 小時 實際工時 ${h(e)} 小時</div>`;
   $('#ditemsC').hidden=!nc;
   if(nc){const t=itemTotals(ls);$('#ditems').innerHTML='<tr><th>項目</th><th>完成數量合計</th><th>次數</th></tr>'+(t.map(([k,o])=>`<tr><td>${esc(k)}</td><td>${+o.q.toFixed(4)}</td><td>${o.n}</td></tr>`).join('')||'<tr><td colspan="3" class="mu">此期間無工作內容</td></tr>')}
   $('#dlogs').innerHTML=ls.length?ls.map(l=>logHtml(l,true)).join(''):'<div class="mu">此期間無紀錄</div>';
