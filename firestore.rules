@@ -17,10 +17,15 @@ service cloud.firestore {
          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openStart']));
     }
 
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+
     // 打卡紀錄：員工只能新增、讀取自己的；管理者可讀、改、刪全部
+    // 車工（type == 'worker'）必須填寫至少一項完成內容才能寫入下班紀錄；已停用帳號不能新增
     match /logs/{id} {
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+        && me().get('active', true) != false
+        && (me().get('type', 'regular') != 'worker' || request.resource.data.items.size() > 0);
       allow update, delete: if isAdmin();
     }
   }

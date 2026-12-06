@@ -23,18 +23,39 @@
 
 之後用帳號 `admin` ＋ 你設定的密碼登入，就會看到「後台」分頁。
 
-## 三、員工帳號
+## 三、員工帳號與類型
 
-管理者登入後，在「後台 → 新增員工帳號」輸入帳號、姓名、初始密碼即可建立。
+管理者登入後，在「後台 → 新增員工帳號」輸入帳號、姓名、初始密碼，並選擇類型：
+
+- **車工**：上班打卡後，必須填寫至少一項完成內容（項目＋數量）才能下班打卡。
+- **正職**：只需要上、下班打卡，不用填內容。
+
+「後台 → 員工資料」可以隨時修改員工的類型、姓名，或停用／啟用帳號（停用後無法登入與打卡，歷史紀錄保留）。
 員工登入時只輸入帳號（不用打 `@checkin.app`）。
 忘記密碼時，到 Firebase Console → Authentication 重設。
 
+> 管理者帳號若沒有設定 `type`，視為正職，只需要打卡。
+
 ## 四、上傳到 GitHub 並開啟 Pages
 
-1. 建立 GitHub repository，把 `index.html`、`firestore.rules`、`README.md` 推上去。
+1. 建立 GitHub repository，把這個資料夾內的**所有檔案**（`index.html`、`manifest.webmanifest`、`sw.js`、四張 `.png` 圖示等）推上去。
 2. **Settings → Pages**：Source 選 `main` 分支、根目錄 `/`。
 3. 等網址出現（`https://你的帳號.github.io/repo名稱/`）。
 4. 用管理者登入，在「後台」最下方會自動產生這個網址的 QR code，列印貼在現場即可。
+
+## 安裝成手機 App（PWA）
+
+專案已包含 `manifest.webmanifest`、`sw.js` 與圖示，部署到 GitHub Pages 後員工就能安裝：
+
+- **Android（Chrome）**：開啟網址 → 選單 → 「安裝應用程式」（或「加到主畫面」）。
+- **iPhone（Safari）**：開啟網址 → 分享按鈕 → 「加入主畫面」。必須用 Safari，其他瀏覽器不行。
+
+安裝後主畫面會出現「打卡」圖示，開啟時是全螢幕、沒有網址列。
+
+注意：
+- 打卡與登入都需要網路，離線時只能開啟畫面。
+- 之後修改了 `index.html`，請把 `sw.js` 第一行的 `VER` 版本號改掉（例如 `checkin-v2`），員工才會拿到新版。
+- 所有檔案要放在同一個資料夾（repo 根目錄）。
 
 ## 時間計算規則
 
@@ -45,5 +66,5 @@
 
 ## 資料結構
 
-- `users/{uid}`：`name`、`username`、`role`（`admin` / `staff`）、`openStart`（上班中才有）
-- `logs/{id}`：`uid`、`name`、`start`、`end`、`items[{name, qty}]`、`note`、`punchMin`、`effStart`、`effEnd`、`effMin`
+- `users/{uid}`：`name`、`username`、`role`（`admin` / `staff`）、`type`（`worker` 車工 / `regular` 正職）、`active`（`false` 為停用）、`openStart`（上班中才有）
+- `logs/{id}`：`uid`、`name`、`type`、`start`、`end`、`items[{name, qty}]`、`note`、`punchMin`、`effStart`、`effEnd`、`effMin`

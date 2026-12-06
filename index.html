@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>掃碼打卡</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#181818">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="打卡">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@300;400;600&display=swap" rel="stylesheet">
@@ -67,6 +75,7 @@ th:first-child,td:first-child{text-align:left}
       <div id="st" class="big"></div>
       <div id="st2" class="mu"></div>
       <button class="btn" id="inB">上班打卡</button>
+      <button class="btn" id="outP" hidden>下班打卡</button>
     </div>
     <div class="card" id="rep" hidden>
       <div class="lab">這段時間的工作量</div>
@@ -91,10 +100,10 @@ th:first-child,td:first-child{text-align:left}
     <div class="card">
       <div class="lab">新增員工帳號</div>
       <div class="row"><input id="nu" placeholder="帳號（英數）" autocapitalize="none"><input id="nn" placeholder="姓名"></div>
-      <input id="np" type="password" placeholder="初始密碼（至少 6 碼）" autocomplete="new-password">
+      <div class="row"><input id="np" type="password" placeholder="初始密碼（至少 6 碼）" autocomplete="new-password"><select id="nt" style="width:110px;flex:none"><option value="worker">車工</option><option value="regular">正職</option></select></div>
       <button class="btn ghost" id="nb">建立員工</button>
       <div class="err" id="ne"></div>
-      <div class="lab" style="margin-top:14px">員工名單</div><div id="ul" class="mu"></div>
+      <div class="lab" style="margin-top:22px">員工資料</div><div class="sc"><div id="ul"></div></div>
     </div>
     <div class="card" style="text-align:center">
       <div class="lab">打卡 QR CODE</div>
@@ -118,6 +127,7 @@ const firebaseConfig = {
   appId: "YOUR_APP_ID"
 };
 /* ===================================================================== */
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 const DOMAIN='@checkin.app';
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore(),FV=firebase.firestore.FieldValue;
@@ -137,7 +147,7 @@ const md=t=>{const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()};
 const pm=m=>Math.floor(m/60)+' 小時 '+(m%60)+' 分';
 const eh=m=>+(m/60).toFixed(2)+' 小時';
 const tags=l=>(l.items||[]).map(i=>`<span class="tag">${esc(i.name)} × ${esc(i.qty)}</span>`).join('');
-const logHtml=(l,adm)=>`<div class="log"><div>${adm?`<b style="font-weight:600">${esc(l.name)}</b>　`:''}${md(l.start)}　${hm(l.start)} – ${hm(l.end)}</div>
+const logHtml=(l,adm)=>`<div class="log"><div>${adm?`<b style="font-weight:600">${esc(l.name)}</b><span class="mu">（${l.type==='worker'?'車工':'正職'}）</span>　`:''}${md(l.start)}　${hm(l.start)} – ${hm(l.end)}</div>
 <div class="mu">打卡 ${pm(l.punchMin)}　｜　計算 ${hm(l.effStart)}–${hm(l.effEnd)}　實際工時 ${eh(l.effMin)}</div>
 <div>${tags(l)}</div>${l.note?`<div class="mu">${esc(l.note)}</div>`:''}${adm?`<button class="lnk" data-del="${l.id}">刪除</button>`:''}</div>`;
 
@@ -154,6 +164,7 @@ auth.onAuthStateChanged(async u=>{
   uid=u.uid;
   const s=await db.collection('users').doc(uid).get();
   if(!s.exists){$('#le').textContent='此帳號尚未建立員工資料，請聯絡管理者';auth.signOut();return}
+  if(s.data().active===false){$('#le').textContent='此帳號已停用，請聯絡管理者';auth.signOut();return}
   $('#login').hidden=true;$('#app').hidden=false;
   unsubs.push(db.collection('users').doc(uid).onSnapshot(d=>{prof=d.data()||{};$('#tabA').hidden=prof.role!=='admin';renderToday()}));
   unsubs.push(db.collection('logs').where('uid','==',uid).onSnapshot(q=>{
@@ -164,11 +175,13 @@ auth.onAuthStateChanged(async u=>{
 
 /* ---- 打卡 ---- */
 function renderToday(){
-  $('#who').textContent=prof.name||'';
+  const wk=prof.type==='worker';
+  $('#who').textContent=(prof.name||'')+'　·　'+(wk?'車工':'正職');
   if(prof.openStart){
     $('#st').textContent='上班中';$('#st2').textContent='自 '+md(prof.openStart)+' '+hm(prof.openStart)+' 起';
-    $('#inB').hidden=true;$('#rep').hidden=false;if(!$('#rows').children.length)addRow();
-  }else{$('#st').textContent='尚未上班';$('#st2').textContent='';$('#inB').hidden=false;$('#rep').hidden=true}
+    $('#inB').hidden=true;$('#outP').hidden=wk;$('#rep').hidden=!wk;
+    if(wk&&!$('#rows').children.length)addRow();
+  }else{$('#st').textContent='尚未上班';$('#st2').textContent='';$('#inB').hidden=false;$('#outP').hidden=true;$('#rep').hidden=true}
 }
 function addRow(){
   const r=document.createElement('div');r.className='row';
@@ -178,19 +191,22 @@ function addRow(){
 }
 $('#addR').onclick=addRow;
 $('#inB').onclick=async()=>{$('#te').textContent='';try{await db.collection('users').doc(uid).update({openStart:Date.now()})}catch(e){$('#te').textContent='打卡失敗，請再試一次'}};
-$('#outB').onclick=async()=>{
-  const items=[...$('#rows').children].map(r=>({name:r.querySelector('.n').value.trim(),qty:Number(r.querySelector('.q').value)})).filter(i=>i.name&&i.qty>0);
-  $('#te').textContent='';
-  if(!items.length){$('#te').textContent='請至少填寫一項工作量';return}
-  const b=$('#outB');b.disabled=true;
+async function doOut(items,note,btn){
+  $('#te').textContent='';btn.disabled=true;
   try{
     const end=Date.now(),start=prof.openStart,batch=db.batch();
-    batch.set(db.collection('logs').doc(),{uid,name:prof.name,start,end,items,note:$('#note').value.trim(),...calc(start,end)});
+    batch.set(db.collection('logs').doc(),{uid,name:prof.name,type:prof.type==='worker'?'worker':'regular',start,end,items,note,...calc(start,end)});
     batch.update(db.collection('users').doc(uid),{openStart:FV.delete()});
     await batch.commit();$('#rows').innerHTML='';$('#note').value='';
   }catch(e){$('#te').textContent='送出失敗，請再試一次'}
-  b.disabled=false;
+  btn.disabled=false;
+}
+$('#outB').onclick=()=>{
+  const items=[...$('#rows').children].map(r=>({name:r.querySelector('.n').value.trim(),qty:Number(r.querySelector('.q').value)})).filter(i=>i.name&&i.qty>0);
+  if(!items.length){$('#te').textContent='車工須填寫完成內容才能下班打卡';return}
+  doOut(items,$('#note').value.trim(),$('#outB'));
 };
+$('#outP').onclick=()=>doOut([],'',$('#outP'));
 function renderMine(){$('#ml').innerHTML=myLogs.length?myLogs.map(l=>logHtml(l)).join(''):'<div class="mu">尚無紀錄</div>'}
 
 /* ---- 分頁 ---- */
@@ -214,19 +230,28 @@ async function loadAdmin(){
   makeQR();
 }
 function renderAdmin(){
-  const g={};monLogs.forEach(l=>{const s=g[l.uid]||(g[l.uid]={name:l.name,n:0,p:0,e:0,it:{}});s.n++;s.p+=l.punchMin;s.e+=l.effMin;(l.items||[]).forEach(i=>s.it[i.name]=(s.it[i.name]||0)+i.qty)});
+  const g={};monLogs.forEach(l=>{const s=g[l.uid]||(g[l.uid]={name:l.name,t:l.type,n:0,p:0,e:0,it:{}});s.n++;s.p+=l.punchMin;s.e+=l.effMin;(l.items||[]).forEach(i=>s.it[i.name]=(s.it[i.name]||0)+i.qty)});
   const rows=Object.values(g);
-  $('#sum').innerHTML='<tr><th>員工</th><th>筆數</th><th>打卡時數</th><th>實際工時</th></tr>'+(rows.map(s=>`<tr><td>${esc(s.name)}</td><td>${s.n}</td><td>${+(s.p/60).toFixed(2)}</td><td>${+(s.e/60).toFixed(2)}</td></tr>`).join('')||'<tr><td colspan="4" class="mu">本月無資料</td></tr>');
+  $('#sum').innerHTML='<tr><th>員工</th><th>類型</th><th>筆數</th><th>打卡時數</th><th>實際工時</th></tr>'+(rows.map(s=>`<tr><td>${esc(s.name)}</td><td>${s.t==='worker'?'車工':'正職'}</td><td>${s.n}</td><td>${+(s.p/60).toFixed(2)}</td><td>${+(s.e/60).toFixed(2)}</td></tr>`).join('')||'<tr><td colspan="5" class="mu">本月無資料</td></tr>');
   $('#al').innerHTML=monLogs.length?monLogs.map(l=>logHtml(l,true)).join(''):'<div class="mu">本月無紀錄</div>';
-  $('#ul').innerHTML=users.map(u=>`${esc(u.name||'')}（${esc(u.username||'')}）${u.role==='admin'?' · 管理者':''}`).join('<br>');
+  $('#ul').innerHTML='<table><tr><th>姓名／帳號</th><th>類型</th><th>狀態</th><th></th></tr>'+users.map(u=>{
+    const adm=u.role==='admin',off=u.active===false;
+    return `<tr><td>${esc(u.name||'')}<div class="mu">${esc(u.username||'')}${adm?' · 管理者':''}</div></td>
+<td><select data-ty="${u.id}" style="width:auto">${['worker','regular'].map(v=>`<option value="${v}"${(u.type||'regular')===v?' selected':''}>${v==='worker'?'車工':'正職'}</option>`).join('')}</select></td>
+<td>${off?'<span class="mu">已停用</span>':'使用中'}</td>
+<td><button class="lnk" data-rn="${u.id}">改名</button>${adm?'':` <button class="lnk" data-ac="${u.id}">${off?'啟用':'停用'}</button>`}</td></tr>`}).join('')+'</table>';
+  const U=id=>users.find(x=>x.id===id);
+  document.querySelectorAll('[data-ty]').forEach(el=>el.onchange=async()=>{await db.collection('users').doc(el.dataset.ty).update({type:el.value});loadAdmin()});
+  document.querySelectorAll('[data-rn]').forEach(b=>b.onclick=async()=>{const n=prompt('新的姓名',U(b.dataset.rn).name||'');if(n&&n.trim()){await db.collection('users').doc(b.dataset.rn).update({name:n.trim()});loadAdmin()}});
+  document.querySelectorAll('[data-ac]').forEach(b=>b.onclick=async()=>{const u=U(b.dataset.ac);if(!confirm((u.active===false?'啟用 ':'停用 ')+u.name+'？'))return;await db.collection('users').doc(u.id).update({active:u.active===false});loadAdmin()});
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
     if(!confirm('確定刪除這筆紀錄？'))return;
     await db.collection('logs').doc(b.dataset.del).delete();loadAdmin()});
 }
 $('#csv').onclick=()=>{
   const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-  const r=[['姓名','日期','上班','下班','打卡時數(小時)','計算起','計算迄','實際工時(小時)','項目','數量','備註']];
-  monLogs.forEach(l=>(l.items&&l.items.length?l.items:[{name:'',qty:''}]).forEach(i=>r.push([l.name,new Date(l.start).toLocaleDateString('zh-TW'),hm(l.start),hm(l.end),+(l.punchMin/60).toFixed(2),hm(l.effStart),hm(l.effEnd),+(l.effMin/60).toFixed(2),i.name,i.qty,l.note||''])));
+  const r=[['姓名','類型','日期','上班','下班','打卡時數(小時)','計算起','計算迄','實際工時(小時)','項目','數量','備註']];
+  monLogs.forEach(l=>(l.items&&l.items.length?l.items:[{name:'',qty:''}]).forEach(i=>r.push([l.name,l.type==='worker'?'車工':'正職',new Date(l.start).toLocaleDateString('zh-TW'),hm(l.start),hm(l.end),+(l.punchMin/60).toFixed(2),hm(l.effStart),hm(l.effEnd),+(l.effMin/60).toFixed(2),i.name,i.qty,l.note||''])));
   const blob=new Blob(['\ufeff'+r.map(x=>x.map(q).join(',')).join('\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='打卡紀錄-'+$('#mon').value+'.csv';a.click();
 };
@@ -237,7 +262,7 @@ $('#nb').onclick=async()=>{
   try{
     sec=sec||firebase.initializeApp(firebaseConfig,'sec');
     const c=await sec.auth().createUserWithEmailAndPassword(u+DOMAIN,p);
-    await db.collection('users').doc(c.user.uid).set({name:n,username:u,role:'staff'});
+    await db.collection('users').doc(c.user.uid).set({name:n,username:u,role:'staff',type:$('#nt').value,active:true});
     await sec.auth().signOut();
     $('#nu').value=$('#nn').value=$('#np').value='';$('#ne').textContent='已建立：'+n;loadAdmin();
   }catch(e){$('#ne').textContent=e.code==='auth/email-already-in-use'?'此帳號已存在':'建立失敗：'+e.message}
