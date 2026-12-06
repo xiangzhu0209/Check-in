@@ -1,5 +1,5 @@
 // 修改 index.html 後，把版本號 +1，員工下次開啟就會自動更新
-const VER = 'checkin-v2';
+const VER = 'checkin-v3';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 const STATIC_HOSTS = ['www.gstatic.com', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
