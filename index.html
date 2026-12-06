@@ -206,22 +206,6 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let uid,prof={},myLogs=[],users=[],monLogs=[],unsubs=[],cur=null,curLogs=[];
 
-/* ---- 公司定位與允許範圍（公尺） ----
-   Plus Code: XH48+FQ（彰化縣員林市三義里，完整碼 7QM2XH48+FQ）
-   可接受誤差約 ±20～50 公尺，預設超出 50 公尺標記為定位異常 */
-const OFFICE_LOC = { lat: 23.95622122006373, 120.56688212326281 };
-const MAX_DIST_METERS = 50;
-
-function distMeters(lat1, lng1, lat2, lng2) {
-  const R = 6371000;
-  const toRad = d => d * Math.PI / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a = Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
 /* ---- 員工類型 ----
    worker 車工：打卡、下班填工作內容
    regular 正職：上班掃檢查 QR、下班記錄定位
@@ -247,13 +231,327 @@ const eh=m=>h(m)+' 小時';
 const ym=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
 const rng=v=>{const [y,m]=v.split('-').map(Number);return[new Date(y,m-1,1).getTime(),new Date(y,m,1).getTime()]};
 const tags=l=>(l.items||[]).map(i=>`<span class="tag">${esc(i.name)} × ${esc(i.qty)}</span>`).join('');
-const locHtml=l=>{
-  if(!l.loc)return l.locErr?'<span class="warn">下班未取得定位</span>':'';
-  const mapLink=`<a class="lnk" href="https://www.google.com/maps?q=${Number(l.loc.lat)},${Number(l.loc.lng)}" target="_blank" rel="noopener">下班定位 ↗</a><span class="mu">±${Number(l.loc.acc)||'?'} 公尺</span>`;
-  const warnTag=l.locOutOfRange?` <span class="warn">定位異常${l.locDist!=null?`（距公司約 ${Number(l.locDist)} 公尺）`:''}</span>`:'';
-  return mapLink+warnTag;
-};
+const locHtml=l=>l.loc?`<a class="lnk" href="https://www.google.com/maps?q=${Number(l.loc.lat)},${Number(l.loc.lng)}" target="_blank" rel="noopener">下班定位 ↗</a><span class="mu">±${Number(l.loc.acc)||'?'} 公尺</span>`:(l.locErr?'<span class="warn">下班未取得定位</span>':'');
 const logHtml=(l,adm)=>`<div class="log"><div>${md(l.start)} ${hm(l.start)} – ${hm(l.end)}</div>
 <div class="mu">打卡 ${pm(l.punchMin)} ｜ 計算 ${hm(l.effStart)}–${hm(l.effEnd)} 實際工時 ${eh(l.effMin)}</div>
 <div>${tags(l)}</div>${l.note?`<div class="mu">${esc(l.note)}</div>`:''}${adm?`<div>${locHtml(l)}<button class="lnk" data-del="${l.id}">刪除</button></div>`:''}</div>`;
 const dl=(name,rows)=>{
+  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const blob=new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+};
+const qrSvg=t=>{
+  if(typeof qrcode!=='function')return'<div style="color:#181818;font-size:13px;padding-top:70px">QR 元件載入中</div>';
+  const q=qrcode(0,'M');q.addData(t);q.make();return q.createSvgTag({scalable:true});
+};
+
+/* ---- 登入 ---- */
+$('#lb').onclick=async()=>{
+  const u=$('#lu').value.trim().toLowerCase(),p=$('#lp').value;$('#le').textContent='';
+  if(!u||!p)return;
+  try{await auth.signInWithEmailAndPassword(u.includes('@')?u:u+DOMAIN,p)}catch(e){
+    const M={'auth/invalid-credential':'帳號或密碼錯誤','auth/wrong-password':'帳號或密碼錯誤','auth/user-not-found':'帳號或密碼錯誤','auth/invalid-email':'帳號格式不正確',
+      'auth/operation-not-allowed':'Firebase 尚未啟用「電子郵件/密碼」登入','auth/network-request-failed':'網路連線失敗','auth/too-many-requests':'嘗試次數過多，請稍後再試'};
+    $('#le').textContent=(M[e.code]||'登入失敗')+'（'+(e.code||e.message)+'）';
+  }
+};
+$('#out').onclick=()=>auth.signOut();
+auth.onAuthStateChanged(async u=>{
+  unsubs.forEach(f=>f());unsubs=[];
+  if(!u){$('#app').hidden=true;$('#login').hidden=false;return}
+  uid=u.uid;
+  let s;
+  try{s=await db.collection('users').doc(uid).get()}catch(e){
+    $('#le').textContent=(e.code==='permission-denied'?'沒有讀取權限：請確認已貼上 Firestore 規則':'讀取員工資料失敗')+'（'+(e.code||e.message)+'）';
+    auth.signOut();return}
+  if(!s.exists){$('#le').textContent='此帳號尚未建立員工資料（Firestore 的 users 集合沒有對應這個帳號 UID 的文件）';auth.signOut();return}
+  if(s.data().active===false){$('#le').textContent='此帳號已停用，請聯絡管理者';auth.signOut();return}
+  $('#login').hidden=true;$('#app').hidden=false;
+  unsubs.push(db.collection('users').doc(uid).onSnapshot(d=>{prof=d.data()||{};$('#tabA').hidden=prof.role!=='admin';renderToday()}));
+  unsubs.push(db.collection('logs').where('uid','==',uid).onSnapshot(q=>{
+    myLogs=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.start-a.start);renderMine();
+    const set=new Set();myLogs.forEach(l=>(l.items||[]).forEach(i=>set.add(i.name)));
+    $('#dl').innerHTML=[...set].map(n=>`<option value="${esc(n)}">`).join('')}));
+});
+
+/* ---- 掃檢查 QR ---- */
+function waitJsQR(ms=2500){
+  return new Promise(resolve=>{
+    if(typeof jsQR==='function')return resolve(true);
+    const start=Date.now();
+    const timer=setInterval(()=>{
+      if(typeof jsQR==='function'){clearInterval(timer);resolve(true)}
+      else if(Date.now()-start>=ms){clearInterval(timer);resolve(false)}
+    },100);
+  });
+}
+
+function scanQR(){return new Promise(async(resolve,reject)=>{
+  const st=t=>{$('#sst').textContent=t};
+  const ready=await waitJsQR(2500);
+  if(!ready){
+    reject(new Error('qrlib'));
+    return;
+  }
+  let stream;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},
+      audio:false
+    });
+  }catch(e){
+    try{stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false})}
+    catch(e2){reject(new Error('cam'));return}
+  }
+  const v=$('#sv'),ov=$('#scan');
+  ov.hidden=false;
+  v.srcObject=stream;
+  st('請對準檢查 QR…');
+  try{
+    const tr=stream.getVideoTracks()[0];
+    if(tr&&tr.applyConstraints)await tr.applyConstraints({advanced:[{focusMode:'continuous'}]});
+  }catch(e){}
+  try{await v.play()}catch(e){}
+
+  const c=document.createElement('canvas');
+  const x=c.getContext('2d',{willReadFrequently:true});
+  let on=true,wrongAt=0;
+  const stop=()=>{
+    on=false;
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    v.srcObject=null;
+    ov.hidden=true;
+  };
+  $('#sc').onclick=()=>{stop();reject(new Error('cancel'))};
+
+  const tick=()=>{
+    if(!on)return;
+    if(typeof jsQR!=='function'){
+      stop();
+      reject(new Error('qrlib'));
+      return;
+    }
+    if(v.readyState>=2&&v.videoWidth){
+      try{
+        const k=Math.min(1,960/v.videoWidth);
+        c.width=Math.round(v.videoWidth*k);
+        c.height=Math.round(v.videoHeight*k);
+        x.drawImage(v,0,0,c.width,c.height);
+        const im=x.getImageData(0,0,c.width,c.height);
+        const r=jsQR(im.data,im.width,im.height,{inversionAttempts:'attemptBoth'});
+        if(r&&r.data){
+          const txt=r.data.trim();
+          if(txt.startsWith('CHKIN:')){
+            stop();
+            resolve(txt.slice(6));
+            return;
+          }
+          st('這不是檢查 QR，請掃現場張貼的「檢查 QR」');
+          wrongAt=Date.now();
+        }else if(Date.now()-wrongAt>2500){
+          st('請對準檢查 QR，距離約 15–30 公分…');
+        }
+      }catch(e){}
+    }
+    if(on)setTimeout(tick,140);
+  };
+  tick();
+})}
+
+const getLoc=()=>new Promise(res=>{
+  if(!navigator.geolocation)return res({err:'unsupported'});
+  navigator.geolocation.getCurrentPosition(
+    p=>res({loc:{lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy)}}),
+    e=>res({err:e.code===1?'denied':e.code===3?'timeout':'unavailable'}),
+    {enableHighAccuracy:true,timeout:12000,maximumAge:0});
+});
+
+/* ---- 打卡 ---- */
+function renderToday(){
+  const t=prof.type,nc=needContent(t);
+  $('#who').textContent=(prof.name||'')+' · '+tn(t);
+  if(prof.openStart){
+    $('#st').textContent='上班中';$('#st2').textContent='自 '+md(prof.openStart)+' '+hm(prof.openStart)+' 起';
+    $('#inB').hidden=true;$('#outP').hidden=nc;$('#rep').hidden=!nc;
+    if(nc&&!$('#rows').children.length)addRow();
+  }else{$('#st').textContent='尚未上班';$('#st2').textContent='';$('#inB').hidden=false;$('#outP').hidden=true;$('#rep').hidden=true}
+}
+function addRow(){
+  const r=document.createElement('div');r.className='row';
+  r.innerHTML='<input class="n" list="dl" placeholder="項目" maxlength="40"><input class="q" type="number" inputmode="decimal" min="0" step="any" placeholder="數量"><button class="lnk" aria-label="刪除">×</button>';
+  r.querySelector('button').onclick=()=>{r.remove();if(!$('#rows').children.length)addRow()};
+  $('#rows').appendChild(r);
+}
+$('#addR').onclick=addRow;
+$('#inB').onclick=async()=>{
+  const b=$('#inB');$('#te').textContent='';b.disabled=true;
+  try{
+    const upd={};
+    if(needQR(prof.type))upd.qr=await scanQR();
+    upd.openStart=Date.now();
+    await db.collection('users').doc(uid).update(upd);
+  }catch(e){
+    $('#te').textContent=
+      e.message==='cancel'?'':
+      e.message==='qrlib'?'掃碼元件載入失敗，請確認網路連線後重新整理頁面':
+      e.message==='cam'?'無法開啟相機，請在瀏覽器或系統設定允許相機權限':
+      e.code==='permission-denied'?'檢查 QR 不正確或已失效，請掃描現場最新的 QR':'打卡失敗，請再試一次';
+  }
+  b.disabled=false;
+};
+async function doOut(items,note,btn){
+  $('#te').textContent='';btn.disabled=true;
+  try{
+    const extra={};
+    if(needQR(prof.type)){
+      $('#te').textContent='定位中…';
+      const r=await getLoc();$('#te').textContent='';
+      if(r.loc)extra.loc=r.loc;else extra.locErr=r.err;
+    }
+    const end=Date.now(),start=prof.openStart,batch=db.batch();
+    batch.set(db.collection('logs').doc(),{uid,name:prof.name,type:prof.type||'regular',start,end,items,note,...calc(start,end),...extra});
+    batch.update(db.collection('users').doc(uid),{openStart:FV.delete(),qr:FV.delete()});
+    await batch.commit();$('#rows').innerHTML='';$('#note').value='';
+    if(extra.locErr)$('#te').textContent='已下班打卡，但未取得定位（請開啟手機定位與瀏覽器定位權限）';
+  }catch(e){$('#te').textContent='送出失敗，請再試一次'}
+  btn.disabled=false;
+}
+$('#outB').onclick=()=>{
+  const items=[...$('#rows').children].map(r=>({name:r.querySelector('.n').value.trim(),qty:Number(r.querySelector('.q').value)})).filter(i=>i.name&&i.qty>0);
+  if(!items.length){$('#te').textContent='請至少填寫一項完成內容才能下班打卡';return}
+  doOut(items,$('#note').value.trim(),$('#outB'));
+};
+$('#outP').onclick=()=>doOut([],'',$('#outP'));
+function renderMine(){$('#ml').innerHTML=myLogs.length?myLogs.map(l=>logHtml(l)).join(''):'<div class="mu">尚無紀錄</div>'}
+
+/* ---- 分頁 ---- */
+document.querySelectorAll('.tabs button[data-t]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tabs button[data-t]').forEach(x=>x.classList.toggle('on',x===b));
+  ['today','mine','admin'].forEach(t=>$('#'+t).hidden=t!==b.dataset.t);
+  if(b.dataset.t==='admin')loadAdmin();
+});
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-a]').forEach(x=>x.classList.toggle('on',x===b));
+  ['list','mgr','qrs'].forEach(t=>$('#a-'+t).hidden=t!==b.dataset.a);
+  if(b.dataset.a==='qrs')loadQR();
+});
+
+/* ---- 後台：員工列表（月總表） ---- */
+$('#mon').value=ym();$('#dmon').value=ym();
+$('#mon').onchange=loadAdmin;
+async function loadAdmin(){
+  const [a,z]=rng($('#mon').value);
+  try{
+    const [us,ls]=await Promise.all([db.collection('users').get(),db.collection('logs').where('start','>=',a).where('start','<',z).get()]);
+    users=us.docs.map(d=>({id:d.id,...d.data()}));
+    monLogs=ls.docs.map(d=>({id:d.id,...d.data()})).sort((p,q)=>q.start-p.start);
+    renderList();renderMgr();if(cur&&!$('#a-det').hidden)renderDet();
+  }catch(e){$('#sum').innerHTML='<tr><td class="mu">讀取失敗：'+esc(e.message)+'</td></tr>'}
+}
+function monthStats(){const g={};monLogs.forEach(l=>{const s=g[l.uid]||(g[l.uid]={n:0,p:0,e:0});s.n++;s.p+=l.punchMin;s.e+=l.effMin});return g}
+function renderList(){
+  const g=monthStats();
+  const rows=users.filter(u=>u.role!=='admin'||g[u.id]).sort((a,b)=>(a.name||'').localeCompare(b.name||'','zh-Hant'));
+  $('#sum').innerHTML='<tr><th>員工</th><th>類型</th><th>筆數</th><th>打卡時數</th><th>實際工時</th></tr>'+
+    (rows.map(u=>{const s=g[u.id]||{n:0,p:0,e:0};return `<tr class="clk" data-emp="${u.id}"><td>${esc(u.name||'')}${u.active===false?' <span class="mu">（停用）</span>':''}</td><td>${tn(u.type)}</td><td>${s.n}</td><td>${h(s.p)}</td><td>${h(s.e)}</td></tr>`}).join('')||'<tr><td colspan="5" class="mu">尚無員工</td></tr>');
+  document.querySelectorAll('[data-emp]').forEach(r=>r.onclick=()=>openEmp(r.dataset.emp));
+}
+$('#csvAll').onclick=()=>{
+  const g=monthStats(),r=[['員工','類型','筆數','打卡時數(小時)','實際工時(小時)']];
+  users.filter(u=>u.role!=='admin'||g[u.id]).forEach(u=>{const s=g[u.id]||{n:0,p:0,e:0};r.push([u.name,tn(u.type),s.n,h(s.p),h(s.e)])});
+  dl('時數彙總-'+$('#mon').value,r);
+};
+$('#csvWk').onclick=()=>{
+  const m={};
+  monLogs.forEach(l=>(l.items||[]).forEach(i=>{const k=l.uid+'\u0001'+i.name;const o=m[k]||(m[k]={uid:l.uid,name:i.name,q:0,n:0});o.q+=i.qty;o.n++}));
+  const nm=id=>(users.find(u=>u.id===id)||{});
+  const r=[['員工','類型','項目','完成數量合計','次數']];
+  Object.values(m).sort((a,b)=>(nm(a.uid).name||'').localeCompare(nm(b.uid).name||'','zh-Hant')||a.name.localeCompare(b.name,'zh-Hant')).forEach(o=>r.push([nm(o.uid).name||'',tn(nm(o.uid).type),o.name,+o.q.toFixed(4),o.n]));
+  dl('車工完成數量-'+$('#mon').value,r);
+};
+
+/* ---- 後台：單一員工 ---- */
+async function openEmp(id){
+  cur=id;$('#a-sum').hidden=true;$('#a-det').hidden=false;
+  $('#dlogs').textContent='載入中…';
+  try{
+    const q=await db.collection('logs').where('uid','==',id).get();
+    curLogs=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.start-a.start);
+    renderDet();
+  }catch(e){$('#dlogs').textContent='讀取失敗：'+e.message}
+}
+$('#back').onclick=()=>{cur=null;$('#a-det').hidden=true;$('#a-sum').hidden=false};
+$('#dper').onchange=()=>{$('#dmonw').hidden=$('#dper').value==='all';renderDet()};
+$('#dmon').onchange=renderDet;
+const detLogs=()=>{if($('#dper').value==='all')return curLogs;const [a,z]=rng($('#dmon').value);return curLogs.filter(l=>l.start>=a&&l.start<z)};
+const detLabel=()=>$('#dper').value==='all'?'全部':$('#dmon').value;
+const curUser=()=>users.find(x=>x.id===cur)||{};
+function itemTotals(ls){const m={};ls.forEach(l=>(l.items||[]).forEach(i=>{const o=m[i.name]||(m[i.name]={q:0,n:0});o.q+=i.qty;o.n++}));return Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0],'zh-Hant'))}
+function renderDet(){
+  const u=curUser(),ls=detLogs(),nc=needContent(u.type);
+  let p=0,e=0;ls.forEach(l=>{p+=l.punchMin;e+=l.effMin});
+  $('#dname').textContent=(u.name||'')+' · '+tn(u.type);
+  $('#dsum').innerHTML=`<div class="mu">${ls.length} 筆 打卡時數 ${h(p)} 小時 實際工時 ${h(e)} 小時</div>`;
+  $('#ditemsC').hidden=!nc;
+  if(nc){const t=itemTotals(ls);$('#ditems').innerHTML='<tr><th>項目</th><th>完成數量合計</th><th>次數</th></tr>'+(t.map(([k,o])=>`<tr><td>${esc(k)}</td><td>${+o.q.toFixed(4)}</td><td>${o.n}</td></tr>`).join('')||'<tr><td colspan="3" class="mu">此期間無工作內容</td></tr>')}
+  $('#dlogs').innerHTML=ls.length?ls.map(l=>logHtml(l,true)).join(''):'<div class="mu">此期間無紀錄</div>';
+  document.querySelectorAll('#dlogs [data-del]').forEach(b=>b.onclick=async()=>{
+    if(!confirm('確定刪除這筆紀錄？'))return;
+    await db.collection('logs').doc(b.dataset.del).delete();openEmp(cur);loadAdmin()});
+}
+$('#expDet').onclick=()=>{
+  const u=curUser(),r=[['日期','上班','下班','打卡時數(小時)','計算起','計算迄','實際工時(小時)','項目','數量','備註','下班定位緯度','下班定位經度','定位誤差(公尺)','定位狀態']];
+  detLogs().slice().sort((a,b)=>a.start-b.start).forEach(l=>(l.items&&l.items.length?l.items:[{name:'',qty:''}]).forEach(i=>r.push([ymd(l.start),hm(l.start),hm(l.end),h(l.punchMin),hm(l.effStart),hm(l.effEnd),h(l.effMin),i.name,i.qty,l.note||'',l.loc?l.loc.lat:'',l.loc?l.loc.lng:'',l.loc?l.loc.acc:'',l.loc?'已定位':(l.locErr?'未取得':'')])));
+  dl((u.name||'員工')+'-明細-'+detLabel(),r);
+};
+$('#expItems').onclick=()=>{
+  const u=curUser(),r=[['項目','完成數量合計','次數']];
+  itemTotals(detLogs()).forEach(([k,o])=>r.push([k,+o.q.toFixed(4),o.n]));
+  dl((u.name||'員工')+'-完成數量-'+detLabel(),r);
+};
+
+/* ---- 後台：員工管理 ---- */
+function renderMgr(){
+  $('#ul').innerHTML='<table><tr><th>姓名／帳號</th><th>類型</th><th>狀態</th><th></th></tr>'+users.map(u=>{
+    const adm=u.role==='admin',off=u.active===false;
+    return `<tr><td>${esc(u.name||'')}<div class="mu">${esc(u.username||'')}${adm?' · 管理者':''}</div></td>
+<td><select data-ty="${u.id}" style="width:auto">${Object.keys(TN).map(v=>`<option value="${v}"${(u.type||'regular')===v?' selected':''}>${TN[v]}</option>`).join('')}</select></td>
+<td>${off?'<span class="mu">已停用</span>':'使用中'}</td>
+<td><button class="lnk" data-rn="${u.id}">改名</button>${adm?'':` <button class="lnk" data-ac="${u.id}">${off?'啟用':'停用'}</button>`}</td></tr>`}).join('')+'</table>';
+  const U=id=>users.find(x=>x.id===id);
+  document.querySelectorAll('[data-ty]').forEach(el=>el.onchange=async()=>{await db.collection('users').doc(el.dataset.ty).update({type:el.value});loadAdmin()});
+  document.querySelectorAll('[data-rn]').forEach(b=>b.onclick=async()=>{const n=prompt('新的姓名',U(b.dataset.rn).name||'');if(n&&n.trim()){await db.collection('users').doc(b.dataset.rn).update({name:n.trim()});loadAdmin()}});
+  document.querySelectorAll('[data-ac]').forEach(b=>b.onclick=async()=>{const u=U(b.dataset.ac);if(!confirm((u.active===false?'啟用 ':'停用 ')+u.name+'？'))return;await db.collection('users').doc(u.id).update({active:u.active===false});loadAdmin()});
+}
+let sec;
+$('#nb').onclick=async()=>{
+  const u=$('#nu').value.trim().toLowerCase(),n=$('#nn').value.trim(),p=$('#np').value;$('#ne').textContent='';
+  if(!/^[a-z0-9._-]+$/.test(u)||!n||p.length<6){$('#ne').textContent='帳號限英數、姓名必填、密碼至少 6 碼';return}
+  try{
+    sec=sec||firebase.initializeApp(firebaseConfig,'sec');
+    const c=await sec.auth().createUserWithEmailAndPassword(u+DOMAIN,p);
+    await db.collection('users').doc(c.user.uid).set({name:n,username:u,role:'staff',type:$('#nt').value,active:true});
+    await sec.auth().signOut();
+    $('#nu').value=$('#nn').value=$('#np').value='';$('#ne').textContent='已建立：'+n;loadAdmin();
+  }catch(e){$('#ne').textContent=e.code==='auth/email-already-in-use'?'此帳號已存在':'建立失敗：'+e.message}
+};
+
+/* ---- 後台：QR ---- */
+function drawChk(code){$('#chkqr').innerHTML=code?qrSvg('CHKIN:'+code):'<div style="color:#181818;font-size:14px;padding-top:80px">尚未產生</div>'}
+async function loadQR(){
+  try{$('#siteqr').innerHTML=qrSvg(location.origin+location.pathname)}catch(e){}
+  try{const d=await db.collection('config').doc('qr').get();drawChk(d.exists?d.data().code:null)}catch(e){$('#chke').textContent='讀取失敗：'+(e.code||e.message)}
+}
+$('#chkprint').onclick=()=>{document.body.classList.add('pq');setTimeout(()=>{window.print();setTimeout(()=>document.body.classList.remove('pq'),500)},50)};
+$('#chkgen').onclick=async()=>{
+  if(!confirm('重新產生後，已張貼的舊檢查 QR 會立刻失效，需要重新列印張貼。確定繼續？'))return;
+  $('#chke').textContent='';
+  try{
+    const a=new Uint8Array(18);crypto.getRandomValues(a);
+    const code=[...a].map(b=>b.toString(16).padStart(2,'0')).join('');
+    await db.collection('config').doc('qr').set({code,updated:Date.now()});drawChk(code);
+  }catch(e){$('#chke').textContent='產生失敗：'+(e.code||e.message)}
+};
+</script>
+</body>
+</html>
