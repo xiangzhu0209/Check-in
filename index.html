@@ -120,7 +120,29 @@ th:first-child,td:first-child{text-align:left}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script>
 /* ===== 1. 貼上你的 Firebase 設定（專案設定 → 一般 → 你的應用程式） ===== */
-const firebaseConfig = {
+const firebaseConfig = {<script type="module">
+  // Import the functions you need from the SDKs you need
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-analytics.js";
+  // TODO: Add SDKs for Firebase products that you want to use
+  // https://firebase.google.com/docs/web/setup#available-libraries
+
+  // Your web app's Firebase configuration
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+  const firebaseConfig = {
+    apiKey: "AIzaSyD-X1JKka7C130SpbZYx0Sq9HqwXN8FNXM",
+    authDomain: "check-in-41e70.firebaseapp.com",
+    projectId: "check-in-41e70",
+    storageBucket: "check-in-41e70.firebasestorage.app",
+    messagingSenderId: "883399782236",
+    appId: "1:883399782236:web:d751119356fa5ca80f9b99",
+    measurementId: "G-Z8824ZYVJV"
+  };
+
+  // Initialize Firebase
+  const app = initializeApp(firebaseConfig);
+  const analytics = getAnalytics(app);
+</script>
   apiKey: "YOUR_API_KEY",
   authDomain: "YOUR_PROJECT.firebaseapp.com",
   projectId: "YOUR_PROJECT",
