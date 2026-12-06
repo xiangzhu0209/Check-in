@@ -20,23 +20,26 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--k);color:var(--c)}
 body{font-family:"Noto Serif TC","Songti TC",serif;font-weight:300;line-height:1.7;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
-main{max-width:620px;margin:0 auto;padding:28px 20px 60px}
+main{max-width:640px;margin:0 auto;padding:28px 20px 60px}
 header{text-align:center;margin-bottom:28px}
 header h1{font-weight:300;font-size:22px;letter-spacing:.5em;margin:0 0 6px;padding-left:.5em}
 header .rule{width:36px;height:1px;background:var(--o);margin:10px auto}
 .mu{color:var(--o);font-size:13px;letter-spacing:.08em}
+.warn{color:#e0a8a0;font-size:13px}
 .tabs{display:flex;justify-content:center;gap:26px;border-bottom:1px solid var(--line);margin-bottom:24px}
 .tabs button{background:none;border:0;color:var(--o);font:inherit;font-size:15px;letter-spacing:.2em;padding:8px 2px;cursor:pointer;border-bottom:1px solid transparent;margin-bottom:-1px}
 .tabs button.on{color:var(--c);border-bottom-color:var(--c)}
+.tabs.sub{gap:20px}.tabs.sub button{font-size:14px;letter-spacing:.12em}
 .card{border:1px solid var(--line);padding:22px;margin-bottom:18px}
 .lab{font-size:12px;color:var(--o);letter-spacing:.25em;margin-bottom:8px}
 input,textarea,select{width:100%;background:transparent;border:0;border-bottom:1px solid var(--line);color:var(--c);font:inherit;font-size:16px;padding:9px 2px;border-radius:0;outline:0}
+select option{background:var(--k);color:var(--c)}
 input:focus,textarea:focus{border-bottom-color:var(--o)}
 ::placeholder{color:rgba(187,177,164,.55)}
 button.btn{width:100%;background:var(--c);color:var(--k);border:0;padding:15px;font:inherit;font-weight:600;font-size:16px;letter-spacing:.3em;cursor:pointer;margin-top:14px}
 button.btn.ghost{background:none;color:var(--c);border:1px solid var(--o)}
 button.btn:disabled{opacity:.5}
-button.lnk{background:none;border:0;color:var(--o);font:inherit;font-size:13px;letter-spacing:.1em;cursor:pointer;text-decoration:underline;text-underline-offset:4px;padding:4px 0}
+button.lnk,a.lnk{background:none;border:0;color:var(--o);font:inherit;font-size:13px;letter-spacing:.1em;cursor:pointer;text-decoration:underline;text-underline-offset:4px;padding:4px 0;margin-right:10px}
 .row{display:flex;gap:14px;margin-bottom:10px;align-items:flex-end}.row .q{width:90px;flex:none}
 .big{font-size:30px;font-weight:300;letter-spacing:.08em;margin:2px 0}
 .log{border-top:1px solid var(--line);padding:14px 0}.log:first-of-type{border-top:0;padding-top:0}
@@ -45,9 +48,15 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th{font-weight:400;color:var(--o);letter-spacing:.12em;text-align:right;padding:6px 4px;border-bottom:1px solid var(--line);font-size:12px}
 td{text-align:right;padding:8px 4px;border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{text-align:left}
+tr.clk{cursor:pointer}tr.clk:hover td{background:rgba(187,177,164,.07)}
 .sc{overflow-x:auto}
-.qr{background:var(--c);padding:14px;width:fit-content;margin:14px auto 0}.qr svg{width:180px;height:180px;display:block}
+.qr{background:var(--c);padding:14px;width:fit-content;margin:14px auto 0;min-width:208px;min-height:208px}.qr svg{width:180px;height:180px;display:block}
 .err{color:#e0a8a0;font-size:14px;min-height:22px;margin-top:10px}
+#scan{position:fixed;inset:0;background:#000;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#sv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#scan .frame{position:relative;width:240px;height:240px;border:1px solid var(--c);box-shadow:0 0 0 100vmax rgba(24,24,24,.6)}
+#scan .stxt{position:absolute;top:calc(env(safe-area-inset-top,0px) + 48px);left:0;right:0;text-align:center;letter-spacing:.2em;text-shadow:0 0 8px #000}
+#scan .cx{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 32px);left:24px;right:24px;width:auto}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -91,35 +100,89 @@ th:first-child,td:first-child{text-align:left}
   <div id="mine" hidden><div class="card" id="ml"></div></div>
 
   <div id="admin" hidden>
-    <div class="card">
-      <div class="lab">月份</div><input type="month" id="mon">
-      <div class="sc" style="margin-top:16px"><table id="sum"></table></div>
-      <button class="btn ghost" id="csv">匯出 CSV</button>
+    <div class="tabs sub"><button data-a="list" class="on">員工紀錄</button><button data-a="mgr">員工管理</button><button data-a="qrs">QR code</button></div>
+
+    <!-- 員工紀錄：總表 -->
+    <div id="a-list">
+      <div id="a-sum">
+        <div class="card">
+          <div class="lab">月份</div><input type="month" id="mon">
+          <div class="sc" style="margin-top:16px"><table id="sum"></table></div>
+          <div class="mu" style="margin-top:8px">點選員工可單獨查看其打卡與工作內容</div>
+          <button class="btn ghost" id="csvAll">匯出全員時數彙總</button>
+          <button class="btn ghost" id="csvWk">匯出車工完成數量（全員）</button>
+        </div>
+      </div>
+      <!-- 單一員工 -->
+      <div id="a-det" hidden>
+        <div class="card">
+          <button class="lnk" id="back">← 回員工列表</button>
+          <div id="dname" class="big" style="font-size:22px;margin-top:6px"></div>
+          <div class="row" style="margin-top:12px">
+            <div style="flex:1"><div class="lab">期間</div><select id="dper"><option value="month">指定月份</option><option value="all">全部期間</option></select></div>
+            <div style="flex:1" id="dmonw"><div class="lab">月份</div><input type="month" id="dmon"></div>
+          </div>
+          <div id="dsum" style="margin-top:12px"></div>
+        </div>
+        <div class="card" id="ditemsC" hidden>
+          <div class="lab">完成數量彙總</div>
+          <div class="sc"><table id="ditems"></table></div>
+          <button class="btn ghost" id="expItems">匯出完成數量</button>
+        </div>
+        <div class="card">
+          <div class="lab">打卡明細</div>
+          <div id="dlogs"></div>
+          <button class="btn ghost" id="expDet">匯出明細（打卡＋工作內容）</button>
+        </div>
+      </div>
     </div>
-    <div class="card"><div class="lab">明細</div><div id="al"></div></div>
-    <div class="card">
-      <div class="lab">新增員工帳號</div>
-      <div class="row"><input id="nu" placeholder="帳號（英數）" autocapitalize="none"><input id="nn" placeholder="姓名"></div>
-      <div class="row"><input id="np" type="password" placeholder="初始密碼（至少 6 碼）" autocomplete="new-password"><select id="nt" style="width:110px;flex:none"><option value="worker">車工</option><option value="regular">正職</option></select></div>
-      <button class="btn ghost" id="nb">建立員工</button>
-      <div class="err" id="ne"></div>
-      <div class="lab" style="margin-top:22px">員工資料</div><div class="sc"><div id="ul"></div></div>
+
+    <!-- 員工管理 -->
+    <div id="a-mgr" hidden>
+      <div class="card">
+        <div class="lab">新增員工帳號</div>
+        <div class="row"><input id="nu" placeholder="帳號（英數）" autocapitalize="none"><input id="nn" placeholder="姓名"></div>
+        <div class="row"><input id="np" type="password" placeholder="初始密碼（至少 6 碼）" autocomplete="new-password"><select id="nt" style="width:130px;flex:none"><option value="worker">車工</option><option value="regular">正職</option><option value="regworker">正職車工</option></select></div>
+        <button class="btn ghost" id="nb">建立員工</button>
+        <div class="err" id="ne"></div>
+      </div>
+      <div class="card"><div class="lab">員工資料</div><div class="sc"><div id="ul"></div></div></div>
     </div>
-    <div class="card" style="text-align:center">
-      <div class="lab">打卡 QR CODE</div>
-      <div class="mu">貼在現場，員工掃描後開啟本頁</div>
-      <div class="qr" id="qr"></div>
+
+    <!-- QR -->
+    <div id="a-qrs" hidden>
+      <div class="card" style="text-align:center">
+        <div class="lab">檢查 QR（正職、正職車工上班時掃描）</div>
+        <div class="mu">貼在現場。第一次使用請先按「產生檢查 QR」</div>
+        <div class="qr" id="chkqr"></div>
+        <button class="btn ghost" id="chkgen">產生／重新產生檢查 QR</button>
+        <div class="err" id="chke"></div>
+      </div>
+      <div class="card" style="text-align:center">
+        <div class="lab">網站 QR（開啟打卡頁面）</div>
+        <div class="mu">員工第一次掃描後開啟，並加入主畫面</div>
+        <div class="qr" id="siteqr"></div>
+      </div>
     </div>
   </div>
 </section>
 </main>
 
+<!-- 掃描檢查 QR -->
+<div id="scan" hidden>
+  <video id="sv" muted playsinline></video>
+  <div class="frame"></div>
+  <div class="stxt">請掃描現場的「檢查 QR」</div>
+  <button class="btn ghost cx" id="sc">取消</button>
+</div>
+
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
 <script>
-/* ===== 1. 貼上你的 Firebase 設定（專案設定 → 一般 → 你的應用程式） ===== */
+/* ===== Firebase 設定（只貼設定值，不要貼 Firebase 提供的整段範例程式） ===== */
 const firebaseConfig = {
   apiKey: "AIzaSyD-X1JKka7C130SpbZYx0Sq9HqwXN8FNXM",
   authDomain: "check-in-41e70.firebaseapp.com",
@@ -128,14 +191,23 @@ const firebaseConfig = {
   messagingSenderId: "883399782236",
   appId: "1:883399782236:web:d751119356fa5ca80f9b99"
 };
-/* ===================================================================== */
+/* ================================================================= */
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 const DOMAIN='@checkin.app';
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore(),FV=firebase.firestore.FieldValue;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let uid,prof={},myLogs=[],users=[],monLogs=[],unsubs=[];
+let uid,prof={},myLogs=[],users=[],monLogs=[],unsubs=[],cur=null,curLogs=[];
+
+/* ---- 員工類型 ----
+   worker 車工：打卡、下班填工作內容
+   regular 正職：上班掃檢查 QR、下班記錄定位
+   regworker 正職車工：上班掃檢查 QR、下班記錄定位＋填工作內容 */
+const TN={worker:'車工',regular:'正職',regworker:'正職車工'};
+const tn=t=>TN[t]||'正職';
+const needQR=t=>t!=='worker';
+const needContent=t=>t==='worker'||t==='regworker';
 
 /* ---- 時間計算 ----
    打卡時數：實際上下班時間差。
@@ -146,12 +218,23 @@ const floor30=t=>{const d=new Date(t);d.setSeconds(0,0);d.setMinutes(d.getMinute
 const calc=(s,e)=>{const es=ceil30(s),ee=floor30(e);return{effStart:es,effEnd:ee,punchMin:Math.max(0,Math.round((e-s)/60000)),effMin:Math.max(0,Math.round((ee-es)/60000))}};
 const hm=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return p(d.getHours())+':'+p(d.getMinutes())};
 const md=t=>{const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()};
+const ymd=t=>{const d=new Date(t);return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()};
 const pm=m=>Math.floor(m/60)+' 小時 '+(m%60)+' 分';
-const eh=m=>+(m/60).toFixed(2)+' 小時';
+const h=m=>+(m/60).toFixed(2);
+const eh=m=>h(m)+' 小時';
+const ym=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const rng=v=>{const [y,m]=v.split('-').map(Number);return[new Date(y,m-1,1).getTime(),new Date(y,m,1).getTime()]};
 const tags=l=>(l.items||[]).map(i=>`<span class="tag">${esc(i.name)} × ${esc(i.qty)}</span>`).join('');
-const logHtml=(l,adm)=>`<div class="log"><div>${adm?`<b style="font-weight:600">${esc(l.name)}</b><span class="mu">（${l.type==='worker'?'車工':'正職'}）</span>　`:''}${md(l.start)}　${hm(l.start)} – ${hm(l.end)}</div>
+const locHtml=l=>l.loc?`<a class="lnk" href="https://www.google.com/maps?q=${Number(l.loc.lat)},${Number(l.loc.lng)}" target="_blank" rel="noopener">下班定位 ↗</a><span class="mu">±${Number(l.loc.acc)||'?'} 公尺</span>`:(l.locErr?'<span class="warn">下班未取得定位</span>':'');
+const logHtml=(l,adm)=>`<div class="log"><div>${md(l.start)}　${hm(l.start)} – ${hm(l.end)}</div>
 <div class="mu">打卡 ${pm(l.punchMin)}　｜　計算 ${hm(l.effStart)}–${hm(l.effEnd)}　實際工時 ${eh(l.effMin)}</div>
-<div>${tags(l)}</div>${l.note?`<div class="mu">${esc(l.note)}</div>`:''}${adm?`<button class="lnk" data-del="${l.id}">刪除</button>`:''}</div>`;
+<div>${tags(l)}</div>${l.note?`<div class="mu">${esc(l.note)}</div>`:''}${adm?`<div>${locHtml(l)}<button class="lnk" data-del="${l.id}">刪除</button></div>`:''}</div>`;
+const dl=(name,rows)=>{
+  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const blob=new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+};
+const qrSvg=t=>{const q=qrcode(0,'M');q.addData(t);q.make();return q.createSvgTag({scalable:true})};
 
 /* ---- 登入 ---- */
 $('#lb').onclick=async()=>{
@@ -159,8 +242,7 @@ $('#lb').onclick=async()=>{
   if(!u||!p)return;
   try{await auth.signInWithEmailAndPassword(u.includes('@')?u:u+DOMAIN,p)}catch(e){
     const M={'auth/invalid-credential':'帳號或密碼錯誤','auth/wrong-password':'帳號或密碼錯誤','auth/user-not-found':'帳號或密碼錯誤','auth/invalid-email':'帳號格式不正確',
-      'auth/operation-not-allowed':'Firebase 尚未啟用「電子郵件/密碼」登入','auth/network-request-failed':'網路連線失敗','auth/too-many-requests':'嘗試次數過多，請稍後再試',
-      'auth/invalid-api-key':'API 金鑰設定有誤','auth/api-key-not-valid.-please-pass-a-valid-api-key.':'API 金鑰設定有誤','auth/configuration-not-found':'Firebase 尚未啟用 Authentication'};
+      'auth/operation-not-allowed':'Firebase 尚未啟用「電子郵件/密碼」登入','auth/network-request-failed':'網路連線失敗','auth/too-many-requests':'嘗試次數過多，請稍後再試'};
     $('#le').textContent=(M[e.code]||'登入失敗')+'（'+(e.code||e.message)+'）';
   }
 };
@@ -171,7 +253,7 @@ auth.onAuthStateChanged(async u=>{
   uid=u.uid;
   let s;
   try{s=await db.collection('users').doc(uid).get()}catch(e){
-    $('#le').textContent=(e.code==='permission-denied'?'沒有讀取權限：請確認已貼上 Firestore 規則':e.code==='unavailable'?'無法連線 Firestore，請確認已建立資料庫':'讀取員工資料失敗')+'（'+(e.code||e.message)+'）';
+    $('#le').textContent=(e.code==='permission-denied'?'沒有讀取權限：請確認已貼上 Firestore 規則':'讀取員工資料失敗')+'（'+(e.code||e.message)+'）';
     auth.signOut();return}
   if(!s.exists){$('#le').textContent='此帳號尚未建立員工資料（Firestore 的 users 集合沒有對應這個帳號 UID 的文件）';auth.signOut();return}
   if(s.data().active===false){$('#le').textContent='此帳號已停用，請聯絡管理者';auth.signOut();return}
@@ -183,14 +265,44 @@ auth.onAuthStateChanged(async u=>{
     $('#dl').innerHTML=[...set].map(n=>`<option value="${esc(n)}">`).join('')}));
 });
 
+/* ---- 掃檢查 QR ---- */
+function scanQR(){return new Promise(async(resolve,reject)=>{
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false})}catch(e){reject(new Error('cam'));return}
+  const v=$('#sv'),ov=$('#scan');ov.hidden=false;v.srcObject=stream;
+  try{await v.play()}catch(e){}
+  const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
+  let on=true;
+  const stop=()=>{on=false;stream.getTracks().forEach(t=>t.stop());v.srcObject=null;ov.hidden=true};
+  $('#sc').onclick=()=>{stop();reject(new Error('cancel'))};
+  const tick=()=>{
+    if(!on)return;
+    if(v.readyState===v.HAVE_ENOUGH_DATA&&v.videoWidth){
+      const k=Math.min(1,640/v.videoWidth);c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);
+      x.drawImage(v,0,0,c.width,c.height);
+      const im=x.getImageData(0,0,c.width,c.height),r=jsQR(im.data,im.width,im.height,{inversionAttempts:'dontInvert'});
+      if(r&&r.data.startsWith('CHKIN:')){stop();resolve(r.data.slice(6));return}
+    }
+    requestAnimationFrame(tick);
+  };
+  tick();
+})}
+const getLoc=()=>new Promise(res=>{
+  if(!navigator.geolocation)return res({err:'unsupported'});
+  navigator.geolocation.getCurrentPosition(
+    p=>res({loc:{lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy)}}),
+    e=>res({err:e.code===1?'denied':e.code===3?'timeout':'unavailable'}),
+    {enableHighAccuracy:true,timeout:12000,maximumAge:0});
+});
+
 /* ---- 打卡 ---- */
 function renderToday(){
-  const wk=prof.type==='worker';
-  $('#who').textContent=(prof.name||'')+'　·　'+(wk?'車工':'正職');
+  const t=prof.type,nc=needContent(t);
+  $('#who').textContent=(prof.name||'')+'　·　'+tn(t);
   if(prof.openStart){
     $('#st').textContent='上班中';$('#st2').textContent='自 '+md(prof.openStart)+' '+hm(prof.openStart)+' 起';
-    $('#inB').hidden=true;$('#outP').hidden=wk;$('#rep').hidden=!wk;
-    if(wk&&!$('#rows').children.length)addRow();
+    $('#inB').hidden=true;$('#outP').hidden=nc;$('#rep').hidden=!nc;
+    if(nc&&!$('#rows').children.length)addRow();
   }else{$('#st').textContent='尚未上班';$('#st2').textContent='';$('#inB').hidden=false;$('#outP').hidden=true;$('#rep').hidden=true}
 }
 function addRow(){
@@ -200,20 +312,38 @@ function addRow(){
   $('#rows').appendChild(r);
 }
 $('#addR').onclick=addRow;
-$('#inB').onclick=async()=>{$('#te').textContent='';try{await db.collection('users').doc(uid).update({openStart:Date.now()})}catch(e){$('#te').textContent='打卡失敗，請再試一次'}};
+$('#inB').onclick=async()=>{
+  const b=$('#inB');$('#te').textContent='';b.disabled=true;
+  try{
+    const upd={};
+    if(needQR(prof.type))upd.qr=await scanQR();
+    upd.openStart=Date.now();
+    await db.collection('users').doc(uid).update(upd);
+  }catch(e){
+    $('#te').textContent=e.message==='cancel'?'':e.message==='cam'?'無法開啟相機，請在瀏覽器或系統設定允許相機權限':e.code==='permission-denied'?'檢查 QR 不正確或已失效，請掃描現場最新的 QR':'打卡失敗，請再試一次';
+  }
+  b.disabled=false;
+};
 async function doOut(items,note,btn){
   $('#te').textContent='';btn.disabled=true;
   try{
+    const extra={};
+    if(needQR(prof.type)){
+      $('#te').textContent='定位中…';
+      const r=await getLoc();$('#te').textContent='';
+      if(r.loc)extra.loc=r.loc;else extra.locErr=r.err;
+    }
     const end=Date.now(),start=prof.openStart,batch=db.batch();
-    batch.set(db.collection('logs').doc(),{uid,name:prof.name,type:prof.type==='worker'?'worker':'regular',start,end,items,note,...calc(start,end)});
-    batch.update(db.collection('users').doc(uid),{openStart:FV.delete()});
+    batch.set(db.collection('logs').doc(),{uid,name:prof.name,type:prof.type||'regular',start,end,items,note,...calc(start,end),...extra});
+    batch.update(db.collection('users').doc(uid),{openStart:FV.delete(),qr:FV.delete()});
     await batch.commit();$('#rows').innerHTML='';$('#note').value='';
+    if(extra.locErr)$('#te').textContent='已下班打卡，但未取得定位（請開啟手機定位與瀏覽器定位權限）';
   }catch(e){$('#te').textContent='送出失敗，請再試一次'}
   btn.disabled=false;
 }
 $('#outB').onclick=()=>{
   const items=[...$('#rows').children].map(r=>({name:r.querySelector('.n').value.trim(),qty:Number(r.querySelector('.q').value)})).filter(i=>i.name&&i.qty>0);
-  if(!items.length){$('#te').textContent='車工須填寫完成內容才能下班打卡';return}
+  if(!items.length){$('#te').textContent='請至少填寫一項完成內容才能下班打卡';return}
   doOut(items,$('#note').value.trim(),$('#outB'));
 };
 $('#outP').onclick=()=>doOut([],'',$('#outP'));
@@ -225,46 +355,99 @@ document.querySelectorAll('.tabs button[data-t]').forEach(b=>b.onclick=()=>{
   ['today','mine','admin'].forEach(t=>$('#'+t).hidden=t!==b.dataset.t);
   if(b.dataset.t==='admin')loadAdmin();
 });
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-a]').forEach(x=>x.classList.toggle('on',x===b));
+  ['list','mgr','qrs'].forEach(t=>$('#a-'+t).hidden=t!==b.dataset.a);
+  if(b.dataset.a==='qrs')loadQR();
+});
 
-/* ---- 後台 ---- */
-const now=new Date();$('#mon').value=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+/* ---- 後台：員工列表（月總表） ---- */
+$('#mon').value=ym();$('#dmon').value=ym();
 $('#mon').onchange=loadAdmin;
 async function loadAdmin(){
-  const [y,m]=$('#mon').value.split('-').map(Number),a=new Date(y,m-1,1).getTime(),z=new Date(y,m,1).getTime();
+  const [a,z]=rng($('#mon').value);
   try{
     const [us,ls]=await Promise.all([db.collection('users').get(),db.collection('logs').where('start','>=',a).where('start','<',z).get()]);
     users=us.docs.map(d=>({id:d.id,...d.data()}));
     monLogs=ls.docs.map(d=>({id:d.id,...d.data()})).sort((p,q)=>q.start-p.start);
-    renderAdmin();
-  }catch(e){$('#al').textContent='讀取失敗：'+e.message}
-  makeQR();
+    renderList();renderMgr();if(cur&&!$('#a-det').hidden)renderDet();
+  }catch(e){$('#sum').innerHTML='<tr><td class="mu">讀取失敗：'+esc(e.message)+'</td></tr>'}
 }
-function renderAdmin(){
-  const g={};monLogs.forEach(l=>{const s=g[l.uid]||(g[l.uid]={name:l.name,t:l.type,n:0,p:0,e:0,it:{}});s.n++;s.p+=l.punchMin;s.e+=l.effMin;(l.items||[]).forEach(i=>s.it[i.name]=(s.it[i.name]||0)+i.qty)});
-  const rows=Object.values(g);
-  $('#sum').innerHTML='<tr><th>員工</th><th>類型</th><th>筆數</th><th>打卡時數</th><th>實際工時</th></tr>'+(rows.map(s=>`<tr><td>${esc(s.name)}</td><td>${s.t==='worker'?'車工':'正職'}</td><td>${s.n}</td><td>${+(s.p/60).toFixed(2)}</td><td>${+(s.e/60).toFixed(2)}</td></tr>`).join('')||'<tr><td colspan="5" class="mu">本月無資料</td></tr>');
-  $('#al').innerHTML=monLogs.length?monLogs.map(l=>logHtml(l,true)).join(''):'<div class="mu">本月無紀錄</div>';
+function monthStats(){const g={};monLogs.forEach(l=>{const s=g[l.uid]||(g[l.uid]={n:0,p:0,e:0});s.n++;s.p+=l.punchMin;s.e+=l.effMin});return g}
+function renderList(){
+  const g=monthStats();
+  const rows=users.filter(u=>u.role!=='admin'||g[u.id]).sort((a,b)=>(a.name||'').localeCompare(b.name||'','zh-Hant'));
+  $('#sum').innerHTML='<tr><th>員工</th><th>類型</th><th>筆數</th><th>打卡時數</th><th>實際工時</th></tr>'+
+    (rows.map(u=>{const s=g[u.id]||{n:0,p:0,e:0};return `<tr class="clk" data-emp="${u.id}"><td>${esc(u.name||'')}${u.active===false?' <span class="mu">（停用）</span>':''}</td><td>${tn(u.type)}</td><td>${s.n}</td><td>${h(s.p)}</td><td>${h(s.e)}</td></tr>`}).join('')||'<tr><td colspan="5" class="mu">尚無員工</td></tr>');
+  document.querySelectorAll('[data-emp]').forEach(r=>r.onclick=()=>openEmp(r.dataset.emp));
+}
+$('#csvAll').onclick=()=>{
+  const g=monthStats(),r=[['員工','類型','筆數','打卡時數(小時)','實際工時(小時)']];
+  users.filter(u=>u.role!=='admin'||g[u.id]).forEach(u=>{const s=g[u.id]||{n:0,p:0,e:0};r.push([u.name,tn(u.type),s.n,h(s.p),h(s.e)])});
+  dl('時數彙總-'+$('#mon').value,r);
+};
+$('#csvWk').onclick=()=>{
+  const m={};
+  monLogs.forEach(l=>(l.items||[]).forEach(i=>{const k=l.uid+'\u0001'+i.name;const o=m[k]||(m[k]={uid:l.uid,name:i.name,q:0,n:0});o.q+=i.qty;o.n++}));
+  const nm=id=>(users.find(u=>u.id===id)||{});
+  const r=[['員工','類型','項目','完成數量合計','次數']];
+  Object.values(m).sort((a,b)=>(nm(a.uid).name||'').localeCompare(nm(b.uid).name||'','zh-Hant')||a.name.localeCompare(b.name,'zh-Hant')).forEach(o=>r.push([nm(o.uid).name||'',tn(nm(o.uid).type),o.name,+o.q.toFixed(4),o.n]));
+  dl('車工完成數量-'+$('#mon').value,r);
+};
+
+/* ---- 後台：單一員工 ---- */
+async function openEmp(id){
+  cur=id;$('#a-sum').hidden=true;$('#a-det').hidden=false;
+  $('#dlogs').textContent='載入中…';
+  try{
+    const q=await db.collection('logs').where('uid','==',id).get();
+    curLogs=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.start-a.start);
+    renderDet();
+  }catch(e){$('#dlogs').textContent='讀取失敗：'+e.message}
+}
+$('#back').onclick=()=>{cur=null;$('#a-det').hidden=true;$('#a-sum').hidden=false};
+$('#dper').onchange=()=>{$('#dmonw').hidden=$('#dper').value==='all';renderDet()};
+$('#dmon').onchange=renderDet;
+const detLogs=()=>{if($('#dper').value==='all')return curLogs;const [a,z]=rng($('#dmon').value);return curLogs.filter(l=>l.start>=a&&l.start<z)};
+const detLabel=()=>$('#dper').value==='all'?'全部':$('#dmon').value;
+const curUser=()=>users.find(x=>x.id===cur)||{};
+function itemTotals(ls){const m={};ls.forEach(l=>(l.items||[]).forEach(i=>{const o=m[i.name]||(m[i.name]={q:0,n:0});o.q+=i.qty;o.n++}));return Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0],'zh-Hant'))}
+function renderDet(){
+  const u=curUser(),ls=detLogs(),nc=needContent(u.type);
+  let p=0,e=0;ls.forEach(l=>{p+=l.punchMin;e+=l.effMin});
+  $('#dname').textContent=(u.name||'')+'　·　'+tn(u.type);
+  $('#dsum').innerHTML=`<div class="mu">${ls.length} 筆　打卡時數 ${h(p)} 小時　實際工時 ${h(e)} 小時</div>`;
+  $('#ditemsC').hidden=!nc;
+  if(nc){const t=itemTotals(ls);$('#ditems').innerHTML='<tr><th>項目</th><th>完成數量合計</th><th>次數</th></tr>'+(t.map(([k,o])=>`<tr><td>${esc(k)}</td><td>${+o.q.toFixed(4)}</td><td>${o.n}</td></tr>`).join('')||'<tr><td colspan="3" class="mu">此期間無工作內容</td></tr>')}
+  $('#dlogs').innerHTML=ls.length?ls.map(l=>logHtml(l,true)).join(''):'<div class="mu">此期間無紀錄</div>';
+  document.querySelectorAll('#dlogs [data-del]').forEach(b=>b.onclick=async()=>{
+    if(!confirm('確定刪除這筆紀錄？'))return;
+    await db.collection('logs').doc(b.dataset.del).delete();openEmp(cur);loadAdmin()});
+}
+$('#expDet').onclick=()=>{
+  const u=curUser(),r=[['日期','上班','下班','打卡時數(小時)','計算起','計算迄','實際工時(小時)','項目','數量','備註','下班定位緯度','下班定位經度','定位誤差(公尺)','定位狀態']];
+  detLogs().slice().sort((a,b)=>a.start-b.start).forEach(l=>(l.items&&l.items.length?l.items:[{name:'',qty:''}]).forEach(i=>r.push([ymd(l.start),hm(l.start),hm(l.end),h(l.punchMin),hm(l.effStart),hm(l.effEnd),h(l.effMin),i.name,i.qty,l.note||'',l.loc?l.loc.lat:'',l.loc?l.loc.lng:'',l.loc?l.loc.acc:'',l.loc?'已定位':(l.locErr?'未取得':'')])));
+  dl((u.name||'員工')+'-明細-'+detLabel(),r);
+};
+$('#expItems').onclick=()=>{
+  const u=curUser(),r=[['項目','完成數量合計','次數']];
+  itemTotals(detLogs()).forEach(([k,o])=>r.push([k,+o.q.toFixed(4),o.n]));
+  dl((u.name||'員工')+'-完成數量-'+detLabel(),r);
+};
+
+/* ---- 後台：員工管理 ---- */
+function renderMgr(){
   $('#ul').innerHTML='<table><tr><th>姓名／帳號</th><th>類型</th><th>狀態</th><th></th></tr>'+users.map(u=>{
     const adm=u.role==='admin',off=u.active===false;
     return `<tr><td>${esc(u.name||'')}<div class="mu">${esc(u.username||'')}${adm?' · 管理者':''}</div></td>
-<td><select data-ty="${u.id}" style="width:auto">${['worker','regular'].map(v=>`<option value="${v}"${(u.type||'regular')===v?' selected':''}>${v==='worker'?'車工':'正職'}</option>`).join('')}</select></td>
+<td><select data-ty="${u.id}" style="width:auto">${Object.keys(TN).map(v=>`<option value="${v}"${(u.type||'regular')===v?' selected':''}>${TN[v]}</option>`).join('')}</select></td>
 <td>${off?'<span class="mu">已停用</span>':'使用中'}</td>
 <td><button class="lnk" data-rn="${u.id}">改名</button>${adm?'':` <button class="lnk" data-ac="${u.id}">${off?'啟用':'停用'}</button>`}</td></tr>`}).join('')+'</table>';
   const U=id=>users.find(x=>x.id===id);
   document.querySelectorAll('[data-ty]').forEach(el=>el.onchange=async()=>{await db.collection('users').doc(el.dataset.ty).update({type:el.value});loadAdmin()});
   document.querySelectorAll('[data-rn]').forEach(b=>b.onclick=async()=>{const n=prompt('新的姓名',U(b.dataset.rn).name||'');if(n&&n.trim()){await db.collection('users').doc(b.dataset.rn).update({name:n.trim()});loadAdmin()}});
   document.querySelectorAll('[data-ac]').forEach(b=>b.onclick=async()=>{const u=U(b.dataset.ac);if(!confirm((u.active===false?'啟用 ':'停用 ')+u.name+'？'))return;await db.collection('users').doc(u.id).update({active:u.active===false});loadAdmin()});
-  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
-    if(!confirm('確定刪除這筆紀錄？'))return;
-    await db.collection('logs').doc(b.dataset.del).delete();loadAdmin()});
 }
-$('#csv').onclick=()=>{
-  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-  const r=[['姓名','類型','日期','上班','下班','打卡時數(小時)','計算起','計算迄','實際工時(小時)','項目','數量','備註']];
-  monLogs.forEach(l=>(l.items&&l.items.length?l.items:[{name:'',qty:''}]).forEach(i=>r.push([l.name,l.type==='worker'?'車工':'正職',new Date(l.start).toLocaleDateString('zh-TW'),hm(l.start),hm(l.end),+(l.punchMin/60).toFixed(2),hm(l.effStart),hm(l.effEnd),+(l.effMin/60).toFixed(2),i.name,i.qty,l.note||''])));
-  const blob=new Blob(['\ufeff'+r.map(x=>x.map(q).join(',')).join('\n')],{type:'text/csv;charset=utf-8'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='打卡紀錄-'+$('#mon').value+'.csv';a.click();
-};
 let sec;
 $('#nb').onclick=async()=>{
   const u=$('#nu').value.trim().toLowerCase(),n=$('#nn').value.trim(),p=$('#np').value;$('#ne').textContent='';
@@ -277,7 +460,22 @@ $('#nb').onclick=async()=>{
     $('#nu').value=$('#nn').value=$('#np').value='';$('#ne').textContent='已建立：'+n;loadAdmin();
   }catch(e){$('#ne').textContent=e.code==='auth/email-already-in-use'?'此帳號已存在':'建立失敗：'+e.message}
 };
-function makeQR(){try{const q=qrcode(0,'M');q.addData(location.href.split('#')[0]);q.make();$('#qr').innerHTML=q.createSvgTag({scalable:true})}catch(e){}}
+
+/* ---- 後台：QR ---- */
+function drawChk(code){$('#chkqr').innerHTML=code?qrSvg('CHKIN:'+code):'<div style="color:#181818;font-size:14px;padding-top:80px">尚未產生</div>'}
+async function loadQR(){
+  try{$('#siteqr').innerHTML=qrSvg(location.origin+location.pathname)}catch(e){}
+  try{const d=await db.collection('config').doc('qr').get();drawChk(d.exists?d.data().code:null)}catch(e){$('#chke').textContent='讀取失敗：'+(e.code||e.message)}
+}
+$('#chkgen').onclick=async()=>{
+  if(!confirm('重新產生後，已張貼的舊檢查 QR 會立刻失效，需要重新列印張貼。確定繼續？'))return;
+  $('#chke').textContent='';
+  try{
+    const a=new Uint8Array(18);crypto.getRandomValues(a);
+    const code=[...a].map(b=>b.toString(16).padStart(2,'0')).join('');
+    await db.collection('config').doc('qr').set({code,updated:Date.now()});drawChk(code);
+  }catch(e){$('#chke').textContent='產生失敗：'+(e.code||e.message)}
+};
 </script>
 </body>
 </html>
