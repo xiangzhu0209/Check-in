@@ -40,7 +40,7 @@ button.btn{width:100%;background:var(--c);color:var(--k);border:0;padding:15px;f
 button.btn.ghost{background:none;color:var(--c);border:1px solid var(--o)}
 button.btn:disabled{opacity:.5}
 button.lnk,a.lnk{background:none;border:0;color:var(--o);font:inherit;font-size:13px;letter-spacing:.1em;cursor:pointer;text-decoration:underline;text-underline-offset:4px;padding:4px 0;margin-right:10px}
-.row{display:flex;gap:14px;margin-bottom:10px;align-items:flex-end}.row .q{width:90px;flex:none}
+.row{display:flex;gap:14px;margin-bottom:10px;align-items:flex-end;flex-wrap:wrap}.row .item-wrap{flex:1;min-width:160px;display:flex;flex-direction:column;gap:8px}.row .q{width:90px;flex:none}
 .big{font-size:30px;font-weight:300;letter-spacing:.08em;margin:2px 0}
 .log{border-top:1px solid var(--line);padding:14px 0}.log:first-of-type{border-top:0;padding-top:0}
 .tag{display:inline-block;border:1px solid var(--line);padding:0 10px;margin:3px 6px 3px 0;font-size:14px}
@@ -96,7 +96,6 @@ body.pq #chkcard .btn,body.pq #chkcard .err{display:none}body.pq #chkcard .lab,b
       <button class="lnk" id="addR">＋ 新增一項</button>
       <div class="lab" style="margin-top:18px">備註</div><textarea id="note" rows="2" placeholder="選填"></textarea>
       <button class="btn" id="outB">下班打卡並送出</button>
-      <datalist id="dl"></datalist>
     </div>
     <div class="err" id="te"></div>
   </div>
@@ -204,7 +203,17 @@ firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore(),FV=firebase.firestore.FieldValue;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let uid,prof={},myLogs=[],users=[],monLogs=[],unsubs=[],cur=null,curLogs=[];
+let uid,prof={},myLogs=[],users=[],monLogs=[],unsubs=[],cur=null,curLogs=[],workOptions=[];
+
+/* ---- 預設工作項目選單（可依需求自行增減） ---- */
+const DEFAULT_WORK_ITEMS = [
+  '布簾車縫',
+  '紗簾車縫',
+  '羅馬簾製作',
+  '捲簾／調光簾裁切',
+  '軌道組裝',
+  '配件加工'
+];
 
 /* ---- 公司定位與允許範圍（公尺） ----
    公司座標：23.956338875338606, 120.56696795394186
@@ -293,8 +302,11 @@ auth.onAuthStateChanged(async u=>{
   unsubs.push(db.collection('users').doc(uid).onSnapshot(d=>{prof=d.data()||{};$('#tabA').hidden=prof.role!=='admin';renderToday()}));
   unsubs.push(db.collection('logs').where('uid','==',uid).onSnapshot(q=>{
     myLogs=q.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.start-a.start);renderMine();
-    const set=new Set();myLogs.forEach(l=>(l.items||[]).forEach(i=>set.add(i.name)));
-    $('#dl').innerHTML=[...set].map(n=>`<option value="${esc(n)}">`).join('')}));
+    const set=new Set(DEFAULT_WORK_ITEMS);
+    myLogs.forEach(l=>(l.items||[]).forEach(i=>{if(i.name)set.add(i.name)}));
+    workOptions=[...set];
+    refreshSelectOptions();
+  }));
 });
 
 /* ---- 掃檢查 QR ---- */
@@ -389,7 +401,27 @@ const getLoc=()=>new Promise(res=>{
     {enableHighAccuracy:true,timeout:12000,maximumAge:0});
 });
 
-/* ---- 打卡 ---- */
+/* ---- 打卡與選單式工作項目 ---- */
+function buildOptionHtml(selectedValue){
+  const list=workOptions.length?workOptions:DEFAULT_WORK_ITEMS;
+  const opts=['<option value="">請選擇工作項目</option>']
+    .concat(list.map(name=>`<option value="${esc(name)}"${selectedValue===name?' selected':''}>${esc(name)}</option>`))
+    .concat([`<option value="__other__"${selectedValue==='__other__'?' selected':''}>其他（手動輸入）</option>`]);
+  return opts.join('');
+}
+
+function refreshSelectOptions(){
+  document.querySelectorAll('#rows select.n-sel').forEach(sel=>{
+    const prev=sel.value;
+    sel.innerHTML=buildOptionHtml(prev);
+    if(prev&&prev!=='__other__'&&sel.value!==prev){
+      const customInp=sel.parentElement.querySelector('input.n-custom');
+      sel.value='__other__';
+      if(customInp){customInp.hidden=false;customInp.value=prev}
+    }
+  });
+}
+
 function renderToday(){
   const t=prof.type,nc=needContent(t);
   $('#who').textContent=(prof.name||'')+' · '+tn(t);
@@ -399,12 +431,30 @@ function renderToday(){
     if(nc&&!$('#rows').children.length)addRow();
   }else{$('#st').textContent='尚未上班';$('#st2').textContent='';$('#inB').hidden=false;$('#outP').hidden=true;$('#rep').hidden=true}
 }
+
 function addRow(){
   const r=document.createElement('div');r.className='row';
-  r.innerHTML='<input class="n" list="dl" placeholder="項目" maxlength="40"><input class="q" type="number" inputmode="decimal" min="0" step="any" placeholder="數量"><button class="lnk" aria-label="刪除">×</button>';
+  r.innerHTML=`<div class="item-wrap"><select class="n-sel">${buildOptionHtml('')}</select><input class="n-custom" type="text" placeholder="請輸入自訂項目" maxlength="40" hidden></div><input class="q" type="number" inputmode="decimal" min="0" step="any" placeholder="數量"><button class="lnk" aria-label="刪除">×</button>`;
+  const sel=r.querySelector('.n-sel');
+  const inp=r.querySelector('.n-custom');
+  sel.onchange=()=>{
+    const isOther=sel.value==='__other__';
+    inp.hidden=!isOther;
+    if(isOther)inp.focus();
+    else inp.value='';
+  };
   r.querySelector('button').onclick=()=>{r.remove();if(!$('#rows').children.length)addRow()};
   $('#rows').appendChild(r);
 }
+
+function getRowItemName(r){
+  const sel=r.querySelector('.n-sel');
+  const inp=r.querySelector('.n-custom');
+  if(!sel)return '';
+  if(sel.value==='__other__')return (inp?inp.value:'').trim();
+  return sel.value.trim();
+}
+
 $('#addR').onclick=addRow;
 $('#inB').onclick=async()=>{
   const b=$('#inB');$('#te').textContent='';b.disabled=true;
@@ -446,8 +496,8 @@ async function doOut(items,note,btn){
   btn.disabled=false;
 }
 $('#outB').onclick=()=>{
-  const items=[...$('#rows').children].map(r=>({name:r.querySelector('.n').value.trim(),qty:Number(r.querySelector('.q').value)})).filter(i=>i.name&&i.qty>0);
-  if(!items.length){$('#te').textContent='請至少填寫一項完成內容才能下班打卡';return}
+  const items=[...$('#rows').children].map(r=>({name:getRowItemName(r),qty:Number(r.querySelector('.q').value)})).filter(i=>i.name&&i.qty>0);
+  if(!items.length){$('#te').textContent='請至少選擇或填寫一項工作項目與數量才能下班打卡';return}
   doOut(items,$('#note').value.trim(),$('#outB'));
 };
 $('#outP').onclick=()=>doOut([],'',$('#outP'));
