@@ -57,6 +57,10 @@ tr.clk{cursor:pointer}tr.clk:hover td{background:rgba(187,177,164,.07)}
 #scan .frame{position:relative;width:240px;height:240px;border:1px solid var(--c);box-shadow:0 0 0 100vmax rgba(24,24,24,.6)}
 #scan .stxt{position:absolute;top:calc(env(safe-area-inset-top,0px) + 48px);left:0;right:0;text-align:center;letter-spacing:.2em;text-shadow:0 0 8px #000}
 #scan .cx{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 32px);left:24px;right:24px;width:auto}
+#chkqr svg{width:240px;height:240px}#chkqr{min-width:268px;min-height:268px}
+@media print{body.pq{background:#fff;color:#000}body.pq *{visibility:hidden}body.pq #chkcard,body.pq #chkcard *{visibility:visible}
+body.pq #chkcard{position:absolute;left:0;top:0;width:100%;border:0;text-align:center}body.pq #chkcard .qr{background:#fff}body.pq #chkqr svg{width:420px;height:420px}
+body.pq #chkcard .btn,body.pq #chkcard .err{display:none}body.pq #chkcard .lab,body.pq #chkcard .mu{color:#000}}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -151,11 +155,12 @@ tr.clk{cursor:pointer}tr.clk:hover td{background:rgba(187,177,164,.07)}
 
     <!-- QR -->
     <div id="a-qrs" hidden>
-      <div class="card" style="text-align:center">
+      <div class="card" id="chkcard" style="text-align:center">
         <div class="lab">檢查 QR（正職、正職車工上班時掃描）</div>
         <div class="mu">貼在現場。第一次使用請先按「產生檢查 QR」</div>
         <div class="qr" id="chkqr"></div>
         <button class="btn ghost" id="chkgen">產生／重新產生檢查 QR</button>
+        <button class="btn ghost" id="chkprint">列印檢查 QR（建議用紙本，不要用螢幕）</button>
         <div class="err" id="chke"></div>
       </div>
       <div class="card" style="text-align:center">
@@ -172,7 +177,7 @@ tr.clk{cursor:pointer}tr.clk:hover td{background:rgba(187,177,164,.07)}
 <div id="scan" hidden>
   <video id="sv" muted playsinline></video>
   <div class="frame"></div>
-  <div class="stxt">請掃描現場的「檢查 QR」</div>
+  <div class="stxt" id="sst">請掃描現場的「檢查 QR」</div>
   <button class="btn ghost cx" id="sc">取消</button>
 </div>
 
@@ -266,24 +271,39 @@ auth.onAuthStateChanged(async u=>{
 });
 
 /* ---- 掃檢查 QR ---- */
+let BD=null;try{if('BarcodeDetector' in window)BD=new BarcodeDetector({formats:['qr_code']})}catch(e){BD=null}
 function scanQR(){return new Promise(async(resolve,reject)=>{
+  const st=t=>{$('#sst').textContent=t};
   let stream;
-  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false})}catch(e){reject(new Error('cam'));return}
-  const v=$('#sv'),ov=$('#scan');ov.hidden=false;v.srcObject=stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false})}
+  catch(e){try{stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false})}catch(e2){reject(new Error('cam'));return}}
+  const v=$('#sv'),ov=$('#scan');ov.hidden=false;v.srcObject=stream;st('請對準檢查 QR…');
+  try{const tr=stream.getVideoTracks()[0];await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   try{await v.play()}catch(e){}
   const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true});
-  let on=true;
+  let on=true,wrongAt=0;
   const stop=()=>{on=false;stream.getTracks().forEach(t=>t.stop());v.srcObject=null;ov.hidden=true};
   $('#sc').onclick=()=>{stop();reject(new Error('cancel'))};
-  const tick=()=>{
+  const tick=async()=>{
     if(!on)return;
-    if(v.readyState===v.HAVE_ENOUGH_DATA&&v.videoWidth){
-      const k=Math.min(1,640/v.videoWidth);c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);
-      x.drawImage(v,0,0,c.width,c.height);
-      const im=x.getImageData(0,0,c.width,c.height),r=jsQR(im.data,im.width,im.height,{inversionAttempts:'dontInvert'});
-      if(r&&r.data.startsWith('CHKIN:')){stop();resolve(r.data.slice(6));return}
+    if(v.readyState>=2&&v.videoWidth){
+      let txt=null;
+      try{
+        if(BD){const r=await BD.detect(v);if(r.length)txt=r[0].rawValue}
+        else if(typeof jsQR==='function'){
+          const k=Math.min(1,1024/v.videoWidth);c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);
+          x.drawImage(v,0,0,c.width,c.height);
+          const im=x.getImageData(0,0,c.width,c.height),r=jsQR(im.data,im.width,im.height,{inversionAttempts:'attemptBoth'});
+          if(r)txt=r.data;
+        }else{st('掃碼元件載入失敗，請連上網路後重新開啟 App')}
+      }catch(e){}
+      if(!on)return;
+      if(txt!==null){
+        if(txt.startsWith('CHKIN:')){stop();resolve(txt.slice(6));return}
+        st('這不是檢查 QR，請掃現場張貼的「檢查 QR」');wrongAt=Date.now();
+      }else if(Date.now()-wrongAt>2500&&typeof jsQR==='function'||BD&&Date.now()-wrongAt>2500)st('請對準檢查 QR，距離約 15–30 公分…');
     }
-    requestAnimationFrame(tick);
+    setTimeout(tick,BD?100:140);
   };
   tick();
 })}
@@ -467,6 +487,7 @@ async function loadQR(){
   try{$('#siteqr').innerHTML=qrSvg(location.origin+location.pathname)}catch(e){}
   try{const d=await db.collection('config').doc('qr').get();drawChk(d.exists?d.data().code:null)}catch(e){$('#chke').textContent='讀取失敗：'+(e.code||e.message)}
 }
+$('#chkprint').onclick=()=>{document.body.classList.add('pq');setTimeout(()=>{window.print();setTimeout(()=>document.body.classList.remove('pq'),500)},50)};
 $('#chkgen').onclick=async()=>{
   if(!confirm('重新產生後，已張貼的舊檢查 QR 會立刻失效，需要重新列印張貼。確定繼續？'))return;
   $('#chke').textContent='';
