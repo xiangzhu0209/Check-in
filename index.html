@@ -44,6 +44,7 @@ button.lnk,a.lnk{background:none;border:0;color:var(--o);font:inherit;font-size:
 .big{font-size:30px;font-weight:300;letter-spacing:.08em;margin:2px 0}
 .log{border-top:1px solid var(--line);padding:14px 0}.log:first-of-type{border-top:0;padding-top:0}
 .tag{display:inline-block;border:1px solid var(--line);padding:0 10px;margin:3px 6px 3px 0;font-size:14px}
+.tag.rep-tag{border-color:rgba(224,168,160,.6);color:#e0a8a0;font-size:12px;letter-spacing:.1em}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{font-weight:400;color:var(--o);letter-spacing:.12em;text-align:right;padding:6px 4px;border-bottom:1px solid var(--line);font-size:12px}
 td{text-align:right;padding:8px 4px;border-bottom:1px solid var(--line)}
@@ -97,6 +98,26 @@ body.pq #chkcard .btn,body.pq #chkcard .err{display:none}body.pq #chkcard .lab,b
       <div class="lab" style="margin-top:18px">備註</div><textarea id="note" rows="2" placeholder="選填"></textarea>
       <button class="btn" id="outB">下班打卡並送出</button>
     </div>
+
+    <!-- 忘記打卡補打（已回報） -->
+    <div class="card" id="makeupCard">
+      <div class="lab">忘記打卡補打</div>
+      <div class="mu" style="margin-bottom:12px">送出後會標記為「忘記打卡補打 · 已回報」並列入紀錄</div>
+      <div class="row">
+        <div style="flex:1;min-width:140px"><div class="lab">日期</div><input type="date" id="mDate"></div>
+        <div style="flex:1;min-width:120px"><div class="lab">上班時間</div><input type="time" id="mStart"></div>
+        <div style="flex:1;min-width:120px"><div class="lab">下班時間</div><input type="time" id="mEnd"></div>
+      </div>
+      <div id="mRep" hidden style="margin-top:14px">
+        <div class="lab">這段時間的工作量</div>
+        <div id="mRows"></div>
+        <button class="lnk" id="mAddR">＋ 新增一項</button>
+      </div>
+      <div class="lab" style="margin-top:16px">補打原因／備註</div>
+      <textarea id="mNote" rows="2" placeholder="例如：忘記打卡，已向主管回報"></textarea>
+      <button class="btn ghost" id="mSub">送出補打（已回報）</button>
+    </div>
+
     <div class="err" id="te"></div>
   </div>
 
@@ -207,13 +228,12 @@ let uid,prof={},myLogs=[],users=[],monLogs=[],unsubs=[],cur=null,curLogs=[],work
 
 /* ---- 預設工作項目選單（可依需求自行增減） ---- */
 const DEFAULT_WORK_ITEMS = [
-  '包布邊車布帶',
-  '包襯車折景',
-  '包下擺.掃鉛條',
-  '插鉤+裁剪',
-  '整燙包裝',
-  '蛇簾包襯插鉤',
-    '學習班'
+  '布簾車縫',
+  '紗簾車縫',
+  '羅馬簾製作',
+  '捲簾／調光簾裁切',
+  '軌道組裝',
+  '配件加工'
 ];
 
 /* ---- 公司定位與允許範圍（公尺） ----
@@ -230,6 +250,14 @@ function distMeters(lat1, lng1, lat2, lng2) {
   const a = Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function evalLoc(r){
+  if(r&&r.loc){
+    const dist=Math.round(distMeters(r.loc.lat,r.loc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng));
+    return{loc:r.loc,dist,outOfRange:dist>MAX_DIST_METERS};
+  }
+  return{err:(r&&r.err)||'unavailable',outOfRange:false};
 }
 
 /* ---- 員工類型 ----
@@ -251,23 +279,39 @@ const calc=(s,e)=>{const es=ceil30(s),ee=floor30(e);return{effStart:es,effEnd:ee
 const hm=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return p(d.getHours())+':'+p(d.getMinutes())};
 const md=t=>{const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()};
 const ymd=t=>{const d=new Date(t);return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()};
+const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const pm=m=>Math.floor(m/60)+' 小時 '+(m%60)+' 分';
 const h=m=>+(m/60).toFixed(2);
 const eh=m=>h(m)+' 小時';
 const ym=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
 const rng=v=>{const [y,m]=v.split('-').map(Number);return[new Date(y,m-1,1).getTime(),new Date(y,m,1).getTime()]};
 const tags=l=>(l.items||[]).map(i=>`<span class="tag">${esc(i.name)} × ${esc(i.qty)}</span>`).join('');
-const locHtml=l=>{
-  const dist=(l.loc&&l.locDist!=null)?Number(l.locDist):(l.loc?Math.round(distMeters(l.loc.lat,l.loc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng)):null);
-  const out=Boolean(l.locOutOfRange)||(dist!=null&&dist>MAX_DIST_METERS);
-  if(!l.loc)return l.locErr?'<span class="warn">下班未取得定位</span>':'';
-  const mapLink=`<a class="lnk" href="https://www.google.com/maps?q=${Number(l.loc.lat)},${Number(l.loc.lng)}" target="_blank" rel="noopener">下班定位 ↗</a><span class="mu">±${Number(l.loc.acc)||'?'} 公尺</span>`;
+const isReported=l=>Boolean(l.makeup||l.reported);
+const repBadge=l=>isReported(l)?' <span class="tag rep-tag">忘記打卡補打 · 已回報</span>':'';
+
+const singleLocHtml=(label,loc,dist,out,err)=>{
+  if(!loc)return err?`<span class="warn">${label}未取得定位</span>`:'';
+  const mapLink=`<a class="lnk" href="https://www.google.com/maps?q=${Number(loc.lat)},${Number(loc.lng)}" target="_blank" rel="noopener">${label} ↗</a><span class="mu">±${Number(loc.acc)||'?'} 公尺</span>`;
   const warnTag=out?` <span class="warn">定位異常${dist!=null?`（距公司約 ${dist} 公尺）`:''}</span>`:(dist!=null?` <span class="mu">（距公司約 ${dist} 公尺）</span>`:'');
   return mapLink+warnTag;
 };
-const logHtml=(l,adm)=>`<div class="log"><div>${md(l.start)} ${hm(l.start)} – ${hm(l.end)}</div>
+
+const locHtml=l=>{
+  const outDist=(l.loc&&l.locDist!=null)?Number(l.locDist):(l.loc?Math.round(distMeters(l.loc.lat,l.loc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng)):null);
+  const outFlag=Boolean(l.locOutOfRange)||(outDist!=null&&outDist>MAX_DIST_METERS);
+  const outPart=singleLocHtml('下班定位',l.loc,outDist,outFlag,l.locErr);
+
+  const inDist=(l.inLoc&&l.inLocDist!=null)?Number(l.inLocDist):(l.inLoc?Math.round(distMeters(l.inLoc.lat,l.inLoc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng)):null);
+  const inFlag=Boolean(l.inLocOutOfRange)||(inDist!=null&&inDist>MAX_DIST_METERS);
+  const inPart=l.inLoc||l.inLocErr?`<span class="mu">｜</span>${singleLocHtml('上班定位',l.inLoc,inDist,inFlag,l.inLocErr)}`:'';
+
+  return outPart+inPart;
+};
+
+const logHtml=(l,adm)=>`<div class="log"><div>${md(l.start)} ${hm(l.start)} – ${hm(l.end)}${repBadge(l)}</div>
 <div class="mu">打卡 ${pm(l.punchMin)} ｜ 計算 ${hm(l.effStart)}–${hm(l.effEnd)} 實際工時 ${eh(l.effMin)}</div>
 <div>${tags(l)}</div>${l.note?`<div class="mu">${esc(l.note)}</div>`:''}${adm?`<div>${locHtml(l)}<button class="lnk" data-del="${l.id}">刪除</button></div>`:''}</div>`;
+
 const dl=(name,rows)=>{
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const blob=new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv;charset=utf-8'});
@@ -412,7 +456,7 @@ function buildOptionHtml(selectedValue){
 }
 
 function refreshSelectOptions(){
-  document.querySelectorAll('#rows select.n-sel').forEach(sel=>{
+  document.querySelectorAll('select.n-sel').forEach(sel=>{
     const prev=sel.value;
     sel.innerHTML=buildOptionHtml(prev);
     if(prev&&prev!=='__other__'&&sel.value!==prev){
@@ -423,17 +467,24 @@ function refreshSelectOptions(){
   });
 }
 
+if(!$('#mDate').value)$('#mDate').value=todayISO();
+
 function renderToday(){
   const t=prof.type,nc=needContent(t);
   $('#who').textContent=(prof.name||'')+' · '+tn(t);
   if(prof.openStart){
     $('#st').textContent='上班中';$('#st2').textContent='自 '+md(prof.openStart)+' '+hm(prof.openStart)+' 起';
     $('#inB').hidden=true;$('#outP').hidden=nc;$('#rep').hidden=!nc;
-    if(nc&&!$('#rows').children.length)addRow();
+    if(nc&&!$('#rows').children.length)addRow('#rows');
   }else{$('#st').textContent='尚未上班';$('#st2').textContent='';$('#inB').hidden=false;$('#outP').hidden=true;$('#rep').hidden=true}
+
+  $('#mRep').hidden=!nc;
+  if(nc&&!$('#mRows').children.length)addRow('#mRows');
 }
 
-function addRow(){
+function addRow(containerSel='#rows'){
+  const container=$(containerSel);
+  if(!container)return;
   const r=document.createElement('div');r.className='row';
   r.innerHTML=`<div class="item-wrap"><select class="n-sel">${buildOptionHtml('')}</select><input class="n-custom" type="text" placeholder="請輸入自訂項目" maxlength="40" hidden></div><input class="q" type="number" inputmode="decimal" min="0" step="any" placeholder="數量"><button class="lnk" aria-label="刪除">×</button>`;
   const sel=r.querySelector('.n-sel');
@@ -444,8 +495,8 @@ function addRow(){
     if(isOther)inp.focus();
     else inp.value='';
   };
-  r.querySelector('button').onclick=()=>{r.remove();if(!$('#rows').children.length)addRow()};
-  $('#rows').appendChild(r);
+  r.querySelector('button').onclick=()=>{r.remove();if(!container.children.length)addRow(containerSel)};
+  container.appendChild(r);
 }
 
 function getRowItemName(r){
@@ -456,14 +507,37 @@ function getRowItemName(r){
   return sel.value.trim();
 }
 
-$('#addR').onclick=addRow;
+function collectRows(containerSel){
+  return [...$(containerSel).children]
+    .map(r=>({name:getRowItemName(r),qty:Number(r.querySelector('.q').value)}))
+    .filter(i=>i.name&&i.qty>0);
+}
+
+$('#addR').onclick=()=>addRow('#rows');
+$('#mAddR').onclick=()=>addRow('#mRows');
+
 $('#inB').onclick=async()=>{
   const b=$('#inB');$('#te').textContent='';b.disabled=true;
   try{
     const upd={};
     if(needQR(prof.type))upd.qr=await scanQR();
+    $('#te').textContent='上班定位中…';
+    const lr=evalLoc(await getLoc());
+    $('#te').textContent='';
     upd.openStart=Date.now();
+    if(lr.loc){
+      upd.inLoc=lr.loc;
+      upd.inLocDist=lr.dist;
+      upd.inLocOutOfRange=lr.outOfRange;
+    }else{
+      upd.inLoc=FV.delete();
+      upd.inLocDist=FV.delete();
+      upd.inLocOutOfRange=false;
+      upd.inLocErr=lr.err;
+    }
     await db.collection('users').doc(uid).update(upd);
+    if(lr.err)$('#te').textContent='已上班打卡，但未取得上班定位（請開啟手機定位與瀏覽器定位權限）';
+    else if(lr.outOfRange)$('#te').textContent=`已上班打卡（上班定位距公司約 ${lr.dist} 公尺，已記錄）`;
   }catch(e){
     $('#te').textContent=
       e.message==='cancel'?'':
@@ -473,35 +547,89 @@ $('#inB').onclick=async()=>{
   }
   b.disabled=false;
 };
+
 async function doOut(items,note,btn){
   $('#te').textContent='';btn.disabled=true;
   try{
     const extra={};
-    $('#te').textContent='定位中…';
-    const r=await getLoc();$('#te').textContent='';
-    if(r.loc){
-      extra.loc=r.loc;
-      const dist=Math.round(distMeters(r.loc.lat,r.loc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng));
-      extra.locDist=dist;
-      extra.locOutOfRange=dist>MAX_DIST_METERS;
+    $('#te').textContent='下班定位中…';
+    const lr=evalLoc(await getLoc());
+    $('#te').textContent='';
+    if(lr.loc){
+      extra.loc=lr.loc;
+      extra.locDist=lr.dist;
+      extra.locOutOfRange=lr.outOfRange;
     }else{
-      extra.locErr=r.err;
+      extra.locErr=lr.err;
       extra.locOutOfRange=false;
     }
+    if(prof.inLoc){
+      extra.inLoc=prof.inLoc;
+      if(prof.inLocDist!=null)extra.inLocDist=prof.inLocDist;
+      if(prof.inLocOutOfRange!=null)extra.inLocOutOfRange=prof.inLocOutOfRange;
+    }else if(prof.inLocErr){
+      extra.inLocErr=prof.inLocErr;
+    }
+
     const end=Date.now(),start=prof.openStart,batch=db.batch();
     batch.set(db.collection('logs').doc(),{uid,name:prof.name,type:prof.type||'regular',start,end,items,note,...calc(start,end),...extra});
-    batch.update(db.collection('users').doc(uid),{openStart:FV.delete(),qr:FV.delete()});
+    batch.update(db.collection('users').doc(uid),{
+      openStart:FV.delete(),qr:FV.delete(),
+      inLoc:FV.delete(),inLocDist:FV.delete(),inLocOutOfRange:FV.delete(),inLocErr:FV.delete()
+    });
     await batch.commit();$('#rows').innerHTML='';$('#note').value='';
     if(extra.locErr)$('#te').textContent='已下班打卡，但未取得定位（請開啟手機定位與瀏覽器定位權限）';
   }catch(e){$('#te').textContent='送出失敗，請再試一次'}
   btn.disabled=false;
 }
+
 $('#outB').onclick=()=>{
-  const items=[...$('#rows').children].map(r=>({name:getRowItemName(r),qty:Number(r.querySelector('.q').value)})).filter(i=>i.name&&i.qty>0);
+  const items=collectRows('#rows');
   if(!items.length){$('#te').textContent='請至少選擇或填寫一項工作項目與數量才能下班打卡';return}
   doOut(items,$('#note').value.trim(),$('#outB'));
 };
 $('#outP').onclick=()=>doOut([],'',$('#outP'));
+
+/* ---- 忘記打卡補打（已回報） ---- */
+$('#mSub').onclick=async()=>{
+  const btn=$('#mSub');$('#te').textContent='';
+  const dateStr=$('#mDate').value,sTime=$('#mStart').value,eTime=$('#mEnd').value;
+  const note=$('#mNote').value.trim();
+  if(!dateStr||!sTime||!eTime){$('#te').textContent='請完整填寫補打日期、上班時間與下班時間';return}
+  const [y,m,d]=dateStr.split('-').map(Number);
+  const [sh,sm]=sTime.split(':').map(Number);
+  const [ehH,ehM]=eTime.split(':').map(Number);
+  const start=new Date(y,m-1,d,sh,sm,0,0).getTime();
+  let end=new Date(y,m-1,d,ehH,ehM,0,0).getTime();
+  if(end<=start)end+=86400000;
+
+  const nc=needContent(prof.type);
+  const items=nc?collectRows('#mRows'):[];
+  if(nc&&!items.length){$('#te').textContent='請至少選擇或填寫一項工作項目與數量才能送出補打';return}
+
+  btn.disabled=true;
+  try{
+    await db.collection('logs').add({
+      uid,
+      name:prof.name,
+      type:prof.type||'regular',
+      start,
+      end,
+      items,
+      note,
+      makeup:true,
+      reported:true,
+      ...calc(start,end)
+    });
+    $('#mStart').value='';$('#mEnd').value='';$('#mNote').value='';
+    if(nc){$('#mRows').innerHTML='';addRow('#mRows')}
+    $('#te').textContent='已送出補打紀錄（忘記打卡補打 · 已回報）';
+  }catch(e){
+    $('#te').textContent='補打送出失敗，請再試一次';
+  }
+  btn.disabled=false;
+};
+
 function renderMine(){$('#ml').innerHTML=myLogs.length?myLogs.map(l=>logHtml(l)).join(''):'<div class="mu">尚無紀錄</div>'}
 
 /* ---- 分頁 ---- */
@@ -580,15 +708,22 @@ function renderDet(){
     await db.collection('logs').doc(b.dataset.del).delete();openEmp(cur);loadAdmin()});
 }
 $('#expDet').onclick=()=>{
-  const u=curUser(),r=[['日期','上班','下班','打卡時數(小時)','計算起','計算迄','實際工時(小時)','項目','數量','備註','下班定位緯度','下班定位經度','定位誤差(公尺)','定位狀態','距公司(公尺)','定位異常']];
+  const u=curUser(),r=[['日期','上班','下班','打卡時數(小時)','計算起','計算迄','實際工時(小時)','補打狀態','項目','數量','備註','上班定位緯度','上班定位經度','上班距公司(公尺)','上班定位異常','下班定位緯度','下班定位經度','定位誤差(公尺)','定位狀態','距公司(公尺)','定位異常']];
   detLogs().slice().sort((a,b)=>a.start-b.start).forEach(l=>{
     const dist=l.loc?(l.locDist!=null?l.locDist:Math.round(distMeters(l.loc.lat,l.loc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng))):'';
     const out=l.loc?(Boolean(l.locOutOfRange)||(dist!==''&&dist>MAX_DIST_METERS)):false;
     const errText=l.loc?(out?'異常':'正常'):(l.locErr?'未取得':'');
     const locStatus=l.loc?'已定位':(l.locErr?'未取得':'');
+
+    const inDist=l.inLoc?(l.inLocDist!=null?l.inLocDist:Math.round(distMeters(l.inLoc.lat,l.inLoc.lng,OFFICE_LOC.lat,OFFICE_LOC.lng))):'';
+    const inOut=l.inLoc?(Boolean(l.inLocOutOfRange)||(inDist!==''&&inDist>MAX_DIST_METERS)):false;
+    const inErrText=l.inLoc?(inOut?'異常':'正常'):(l.inLocErr?'未取得':'');
+    const repText=isReported(l)?'忘記打卡補打 · 已回報':'一般打卡';
+
     (l.items&&l.items.length?l.items:[{name:'',qty:''}]).forEach(i=>r.push([
       ymd(l.start),hm(l.start),hm(l.end),h(l.punchMin),hm(l.effStart),hm(l.effEnd),h(l.effMin),
-      i.name,i.qty,l.note||'',
+      repText,i.name,i.qty,l.note||'',
+      l.inLoc?l.inLoc.lat:'',l.inLoc?l.inLoc.lng:'',inDist,inErrText,
       l.loc?l.loc.lat:'',l.loc?l.loc.lng:'',l.loc?(l.loc.acc||''):'',locStatus,dist,errText
     ]));
   });
