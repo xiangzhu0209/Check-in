@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>掃碼打卡</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#181818">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="打卡">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@300;400;600&display=swap" rel="stylesheet">
@@ -113,12 +121,15 @@ th:first-child,td:first-child{text-align:left}
 <script>
 /* ===== 1. 貼上你的 Firebase 設定（專案設定 → 一般 → 你的應用程式） ===== */
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyD-X1JKka7C130SpbZYx0Sq9HqwXN8FNXM",
+  authDomain: "check-in-41e70.firebaseapp.com",
+  projectId: "check-in-41e70",
+  storageBucket: "check-in-41e70.firebasestorage.app",
+  messagingSenderId: "883399782236",
+  appId: "1:883399782236:web:d751119356fa5ca80f9b99"
 };
 /* ===================================================================== */
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 const DOMAIN='@checkin.app';
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore(),FV=firebase.firestore.FieldValue;
@@ -146,15 +157,23 @@ const logHtml=(l,adm)=>`<div class="log"><div>${adm?`<b style="font-weight:600">
 $('#lb').onclick=async()=>{
   const u=$('#lu').value.trim().toLowerCase(),p=$('#lp').value;$('#le').textContent='';
   if(!u||!p)return;
-  try{await auth.signInWithEmailAndPassword(u+DOMAIN,p)}catch(e){$('#le').textContent='帳號或密碼錯誤'}
+  try{await auth.signInWithEmailAndPassword(u.includes('@')?u:u+DOMAIN,p)}catch(e){
+    const M={'auth/invalid-credential':'帳號或密碼錯誤','auth/wrong-password':'帳號或密碼錯誤','auth/user-not-found':'帳號或密碼錯誤','auth/invalid-email':'帳號格式不正確',
+      'auth/operation-not-allowed':'Firebase 尚未啟用「電子郵件/密碼」登入','auth/network-request-failed':'網路連線失敗','auth/too-many-requests':'嘗試次數過多，請稍後再試',
+      'auth/invalid-api-key':'API 金鑰設定有誤','auth/api-key-not-valid.-please-pass-a-valid-api-key.':'API 金鑰設定有誤','auth/configuration-not-found':'Firebase 尚未啟用 Authentication'};
+    $('#le').textContent=(M[e.code]||'登入失敗')+'（'+(e.code||e.message)+'）';
+  }
 };
 $('#out').onclick=()=>auth.signOut();
 auth.onAuthStateChanged(async u=>{
   unsubs.forEach(f=>f());unsubs=[];
   if(!u){$('#app').hidden=true;$('#login').hidden=false;return}
   uid=u.uid;
-  const s=await db.collection('users').doc(uid).get();
-  if(!s.exists){$('#le').textContent='此帳號尚未建立員工資料，請聯絡管理者';auth.signOut();return}
+  let s;
+  try{s=await db.collection('users').doc(uid).get()}catch(e){
+    $('#le').textContent=(e.code==='permission-denied'?'沒有讀取權限：請確認已貼上 Firestore 規則':e.code==='unavailable'?'無法連線 Firestore，請確認已建立資料庫':'讀取員工資料失敗')+'（'+(e.code||e.message)+'）';
+    auth.signOut();return}
+  if(!s.exists){$('#le').textContent='此帳號尚未建立員工資料（Firestore 的 users 集合沒有對應這個帳號 UID 的文件）';auth.signOut();return}
   if(s.data().active===false){$('#le').textContent='此帳號已停用，請聯絡管理者';auth.signOut();return}
   $('#login').hidden=true;$('#app').hidden=false;
   unsubs.push(db.collection('users').doc(uid).onSnapshot(d=>{prof=d.data()||{};$('#tabA').hidden=prof.role!=='admin';renderToday()}));
