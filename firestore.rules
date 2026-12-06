@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // 員工資料：本人可讀；員工只能改自己的 openStart（上班打卡狀態）；管理者可讀寫全部
+    match /users/{id} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == id);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() ||
+        (signedIn() && request.auth.uid == id &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openStart']));
+    }
+
+    // 打卡紀錄：員工只能新增、讀取自己的；管理者可讀、改、刪全部
+    match /logs/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+  }
+}
